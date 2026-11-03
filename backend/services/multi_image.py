@@ -11,8 +11,8 @@ from backend.services.mask_generator import create_mask
 from backend.services.prompt_builder import PromptContext, PromptType, build_prompt
 
 
-RATIO_LABELS = {"original": "原比例", "1:1": "1比1", "3:4": "3比4", "16:9": "16比9"}
-RATIO_SIZES = {"1:1": (1024, 1024), "3:4": (900, 1200), "16:9": (1600, 900)}
+RATIO_LABELS = {"original": "原比例", "1:1": "1比1", "3:4": "3比4", "16:9": "16比9", "9:16": "9比16", "4:3": "4比3"}
+RATIO_SIZES = {"1:1": (1024, 1024), "3:4": (900, 1200), "16:9": (1600, 900), "9:16": (900, 1600), "4:3": (1200, 900)}
 
 
 def natural_key(name: str) -> list[tuple[int, object]]:
@@ -42,12 +42,47 @@ def plan_multi_image(payload: MultiImageRequest, sources: dict, analyses: dict[s
         for index, template in enumerate(prompt_group['templates'], 1):
             job_id = f'video_{uuid4().hex}'
             prompt = template['content'].strip()
+            if payload.prompt.strip():
+                prompt += '\n' + payload.prompt.strip()
             if len(prompt) > 32000:
                 raise ValueError('组内提示词不能超过 32000 字符')
             jobs.append({'id': job_id, 'source_id': source_id, 'step': f'prompt_{index}',
                          'target_id': template['id'], 'prompt': prompt, 'input_path': paths[0], 'mask_path': ''})
             rule['outputs'][job_id] = {'variant': True, 'filename': f"{safe_stem(sources[source_id]['original_name'])}-{index:02d}-{safe_stem(template['name'])}.mp4"}
         return [source_id], jobs, {source_id: jobs}, rule
+    if payload.mode == 'free':
+        if not payload.source_ids:
+            jobs = []
+            rule = {'size': 'auto', 'quality': payload.quality, 'output_format': 'png', 'multi_image': True,
+                    'mode': 'free', 'text_to_image': True, 'output_count': payload.output_count, 'outputs': {}}
+            for index in range(1, payload.output_count + 1):
+                for ratio in payload.aspect_ratios:
+                    width, height = (1024, 1024) if ratio == 'original' else RATIO_SIZES[ratio]
+                    job_id = f'multi_{uuid4().hex}'
+                    prompt = payload.prompt.strip() + f'\n输出画布比例为 {width}:{height}。'
+                    if payload.preserve_natural_proportions:
+                        prompt += '必须保持主体、文字和其他内容的自然比例，禁止拉伸、挤压或变形。'
+                    jobs.append({'id': job_id, 'source_id': '', 'step': f'custom_free_{index}_{ratio}',
+                                 'target_id': ratio, 'prompt': prompt, 'input_path': '', 'mask_path': ''})
+                    label = '默认1比1' if ratio == 'original' else RATIO_LABELS[ratio]
+                    rule['outputs'][job_id] = {'variant': True, 'filename': f'自由创作-{index:02d}-{label}.png',
+                        'width': width, 'height': height,
+                        'size': '1024x1024' if width == height else '1536x1024' if width > height else '1024x1536'}
+            return [], jobs, {'': jobs}, rule
+        source_id = payload.source_ids[0]
+        single = payload.model_copy(update={'mode': 'shared', 'output_count': 1})
+        ids, variants, _, rule = plan_multi_image(single, sources, analyses, data_dir)
+        variant_outputs = rule['outputs']
+        rule['outputs'] = {}
+        jobs = []
+        rule.update(mode='free', output_count=payload.output_count)
+        for index in range(1, payload.output_count + 1):
+            for original in variants:
+                job_id = f'multi_{uuid4().hex}'
+                jobs.append({**original, 'id': job_id, 'step': f'custom_free_{index}_{original["target_id"]}'})
+                ratio_suffix = f'-{RATIO_LABELS[original["target_id"]]}' if len(variants) > 1 or original['target_id'] != 'original' else ''
+                rule['outputs'][job_id] = {**variant_outputs[original['id']], 'filename': f"{safe_stem(sources[source_id]['original_name'])}-自由创作-{index:02d}{ratio_suffix}.png"}
+        return ids, jobs, {source_id: jobs}, rule
     if payload.mode == 'prompt_group':
         validate_prompt_group_request(payload)
         if not prompt_group or not prompt_group.get('templates'):
@@ -57,13 +92,20 @@ def plan_multi_image(payload: MultiImageRequest, sources: dict, analyses: dict[s
         rule = {'size': 'auto', 'quality': payload.quality, 'output_format': 'png', 'multi_image': True,
                 'mode': 'prompt_group', 'reference_paths': [], 'outputs': {}, 'prompt_group': prompt_group}
         for index, template in enumerate(prompt_group['templates'], 1):
-            single = payload.model_copy(update={'mode': 'shared', 'prompt': template['content']})
+            prompt = template['content'].strip()
+            if payload.prompt.strip():
+                prompt += '\n' + payload.prompt.strip()
+            if len(prompt) > 32000:
+                raise ValueError('组内提示词与补充要求合计不能超过 32000 字符')
+            single = payload.model_copy(update={'mode': 'shared', 'prompt': prompt})
             _, variants, _, variant_rule = plan_multi_image(single, sources, analyses, data_dir)
             for job in variants:
+                ratio = job['target_id']
                 job['step'] = f'prompt_{index}'
                 job['target_id'] = template['id']
                 options = variant_rule['outputs'][job['id']]
-                options['filename'] = f"{safe_stem(sources[source_id]['original_name'])}-{index:02d}-{safe_stem(template['name'])}.png"
+                ratio_suffix = f'-{RATIO_LABELS[ratio]}' if len(variants) > 1 or ratio != 'original' else ''
+                options['filename'] = f"{safe_stem(sources[source_id]['original_name'])}-{index:02d}-{safe_stem(template['name'])}{ratio_suffix}.png"
                 options['prompt_template_name'] = template['name']
                 rule['outputs'][job['id']] = options
             jobs.extend(variants)
@@ -148,10 +190,8 @@ def validate_prompt_group_request(payload: MultiImageRequest):
         raise ValueError('一图多提示词模式请选择一张图片')
     if not payload.prompt_group_id:
         raise ValueError('请选择提示词组')
-    if payload.aspect_ratios != ['original']:
-        raise ValueError('一图多提示词模式每条提示词生成一张原比例图片')
-    if payload.ocr_enabled or payload.reference_file_id or payload.prompt.strip() or payload.per_source_overrides:
-        raise ValueError('一图多提示词模式仅使用所选组内的提示词，不启用参考图或 OCR')
+    if payload.ocr_enabled or payload.reference_file_id or payload.per_source_overrides:
+        raise ValueError('一图多提示词模式不启用参考图或 OCR')
 
 
 def fit_output(path: Path, width: int, height: int) -> None:

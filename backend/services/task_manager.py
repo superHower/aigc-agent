@@ -322,7 +322,7 @@ class TaskManager:
                     return
                 current_input = Path(completed["output_path"])
             for variant in variants:
-                if not rule.get('outputs', {}).get(variant['id'], {}).get('refinement'):
+                if not rule.get('text_to_image') and not any(rule.get('outputs', {}).get(variant['id'], {}).get(flag) for flag in ('refinement', 'source_retry')):
                     variant["input_path"] = str(current_input)
             await _join_jobs(self._run_job_with_retries(task_id, variant, rule) for variant in variants)
             return
@@ -375,7 +375,7 @@ class TaskManager:
                 self.store.update_job(job_data["id"], status="cancelled")
                 return
             try:
-                input_path = Path(job_data["input_path"])
+                input_path = None if rule.get('text_to_image') else Path(job_data["input_path"])
                 task = self.store.get_task(task_id)
                 owner = task['owner_id'] if task and task['billable'] else None
                 capacity = runtime.semaphore if runtime else self.api_semaphore
@@ -397,13 +397,13 @@ class TaskManager:
                                 self.store.update_job(job_data['id'], status='cancelled', cancel_requested=1, error='account_disabled')
                                 return False
                         attempt_id = attempts.start(self.store, job_data['id'], runtime, runtime.editor if runtime else self.editor, retry_offset + attempt)
-                        self.store.update_job(job_data["id"], status="processing", retry_count=retry_offset + attempt, input_path=str(input_path))
+                        self.store.update_job(job_data["id"], status="processing", retry_count=retry_offset + attempt, input_path=str(input_path) if input_path else '')
                         return True
 
                     if runtime is None:
                         if not mark_processing():
                             return
-                    mask_path = self._scaled_mask(Path(job_data["mask_path"]), input_path, job_data["id"])
+                    mask_path = None if rule.get('text_to_image') else self._scaled_mask(Path(job_data["mask_path"]), input_path, job_data["id"])
                     output_options = rule.get("outputs", {}).get(job_data["id"], {})
                     edit = self.editor.edit if runtime is None else lambda **kwargs: self.channel_pool.edit(runtime, on_start=mark_processing, capacity_reserved=True, **kwargs)
                     target_editor = runtime.editor if runtime else self.editor

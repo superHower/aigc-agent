@@ -14,7 +14,7 @@ export function TaskResults({ jobs, active, onSubmitted }: { jobs: TaskJob[]; ac
   return <>{alerts}<Image.PreviewGroup><div className="result-grid">
     {results.map((job, index) => <div className="result-card" key={job.id}>
       {job.media_type === 'video' ? <video controls preload="metadata" src={job.output_url!} style={{ width: '100%', maxHeight: 360 }} /> : <Image src={job.output_url!} alt={`图片 ${sourceIds.indexOf(job.source_id) + 1} · ${job.step}`} />}
-      <Typography.Text strong>结果 {index + 1} · 原图 {sourceIds.indexOf(job.source_id) + 1}</Typography.Text>
+      <Typography.Text strong>结果 {index + 1}{job.source_id ? ` · 原图 ${sourceIds.indexOf(job.source_id) + 1}` : ' · 文生图'}</Typography.Text>
       <Typography.Text ellipsis title={job.output_filename ?? job.step}>{job.output_filename ?? job.step}</Typography.Text>
       <Tag color="success">已生成</Tag>
       {job.channel_name && <Tag>{job.channel_name}</Tag>}

@@ -22,7 +22,7 @@ export function Operations() {
   }
   const executeCleanup = async () => {
     if (!cleanupInfo?.count) return message.info('没有符合条件的图片')
-    Modal.confirm({ title: '确认清理服务器图片？', content: `将删除 ${cleanupInfo.count} 个文件，共 ${formatBytes(cleanupInfo.bytes)}。任务记录会保留，但删除后图片无法下载。`, okText: '确认删除', okType: 'danger', cancelText: '取消', onOk: async () => { setCleanupBusy(true); try { const result = await cleanupStorage(cleanupDate.format('YYYY-MM-DD')); message.success(`已删除 ${result.deleted} 个文件`); setCleanupInfo(undefined) } catch (e) { message.error(promptError(e)) } finally { setCleanupBusy(false) } } })
+    Modal.confirm({ title: '确认清理图片？', content: `将删除 ${cleanupInfo.count} 个文件，共 ${formatBytes(cleanupInfo.bytes)}。任务记录会保留，但删除后图片无法下载。`, okText: '确认删除', okType: 'danger', cancelText: '取消', onOk: async () => { setCleanupBusy(true); try { const result = await cleanupStorage(cleanupDate.format('YYYY-MM-DD')); message.success(`已删除 ${result.deleted} 个文件`); setCleanupInfo(undefined) } catch (e) { message.error(promptError(e)) } finally { setCleanupBusy(false) } } })
   }
   useEffect(() => {
     Promise.all([api.get('/admin/dashboard', { params: { period, selected_date: selected.format('YYYY-MM-DD'), timezone_offset: selected.toDate().getTimezoneOffset() } }), api.get('/admin/readiness')]).then(([d, r]) => { setData(d.data); setReadiness(r.data); setError('') }).catch(e => setError(promptError(e)))

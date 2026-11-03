@@ -12,7 +12,7 @@ const management = [
   { key: '/admin/packages', label: '套餐与客服设置' }, { key: '/channels', label: '渠道管理' },
   { key: '/admin/attempts', label: '调用明细' }, { key: '/admin/audit', label: '操作审计' },
 ]
-type Account = { available: number; frozen: number; active: boolean; expires_at: string | null; concurrency: number; lots: CreditLot[] }
+type Account = { available: number; frozen: number; abnormal_frozen: number; active: boolean; expires_at: string | null; concurrency: number; lots: CreditLot[] }
 
 export function AppHeader() {
   const { user } = useAuth()
@@ -59,9 +59,9 @@ export function AppHeader() {
     {isAdmin && channelAlerts.length > 0 && <div style={{ marginTop: 12 }}>{channelAlerts.map(alert => <Typography.Paragraph key={alert.id} type="danger">{alert.error}</Typography.Paragraph>)}<Button danger onClick={() => navigate('/channels')}>查看异常渠道</Button></div>}
     {isAdmin ? <><p>生图不限积分使用，无需购买套餐。</p><Typography.Text type="secondary">管理用户、充值、渠道和平台数据。</Typography.Text></> : <>
       {unavailable && <p>账户信息暂时无法更新，请稍后重试。</p>}
-      <p>可用积分：{account?.available ?? '—'}　冻结：{account?.frozen ?? '—'}</p>
+      <p>可用积分：{account?.available ?? '—'}</p>
       <CreditBreakdown lots={account?.lots} loading={!account} />
-      {!!account?.frozen && <><p>冻结积分为生成任务预留，成功后扣费，最终失败或取消后自动释放。请查看任务进度，等待完成或取消任务；已到期的会员积分释放后作废。</p><Button type="link" onClick={() => navigate('/tasks')}>查看任务进度</Button></>}
+      {!!account?.abnormal_frozen && <><p>任务已结束，仍有 {account.abnormal_frozen} 积分冻结，请联系客服核查。</p><Button type="link" onClick={() => navigate('/tasks')}>查看任务进度</Button></>}
       <p>会员到期：{account?.expires_at ? new Date(account.expires_at).toLocaleString() : '未开通'}</p>
       <p>跨任务并发：{account?.concurrency ?? '—'} 张</p>
       <Button type="link" onClick={() => navigate('/account/recharge')}>充值中心</Button>

@@ -786,19 +786,23 @@ body {
 .auth-page h2.ant-typography { font-weight: 500; letter-spacing: 0.02em; }
 .brand-identity { display: inline-flex; align-items: center; gap: 10px; flex-shrink: 0; line-height: 1; }
 /* Crop the transparent margins without stretching the original artwork. */
-.brand-title-image { display: block; position: relative; width: 104px; height: 44px; overflow: hidden; flex-shrink: 0; }
+.brand-title-image { display: block; position: relative; width: 125px; height: 44px; overflow: hidden; flex-shrink: 0; }
 .brand-title-image img { position: absolute; width: 125px; height: auto; max-width: none; left: -10px; top: -12px; }
 .brand-subtitle { color: var(--text-secondary); font-size: 12px; font-weight: 400; letter-spacing: 0.04em; }
 .brand-mobile-icon { display: none; object-fit: contain; }
 .brand-icon { display: inline-block; object-fit: contain; flex-shrink: 0; vertical-align: middle; }
 .auth-brand { display: flex; justify-content: center; margin: 0 0 24px; }
 .auth-brand .brand-identity { flex-direction: column; gap: 8px; }
-.auth-brand .brand-title-image { width: 160px; height: 70px; }
+.auth-brand .brand-title-image { width: 200px; height: 70px; }
 .auth-brand .brand-title-image img { width: 200px; left: -16px; top: -19px; }
 .dashboard-brand-welcome, .branded-card-title { display: inline-flex; align-items: center; gap: 10px; }
 .dashboard-brand-welcome .brand-icon { width: 28px; height: 28px; }
 .branded-card-title .brand-icon { width: 26px; height: 26px; }
 .brand-loading { min-height: 100dvh; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 16px; color: var(--text-secondary); background: var(--surface); }
+.brand-progress { display: inline-flex; align-items: center; gap: 10px; margin: 12px 0; padding: 10px 14px; color: var(--text-secondary); background: var(--surface-raised); border: 1px solid var(--border); font-size: 13px; }
+.brand-progress-icon { display: inline-flex; animation: brand-pulse 1.5s ease-in-out infinite; }
+.brand-progress-icon .brand-icon { width: 30px; height: 30px; }
+@keyframes brand-pulse { 0%, 100% { transform: scale(.92) rotate(-4deg); opacity: .7; } 50% { transform: scale(1.06) rotate(4deg); opacity: 1; } }
 @media (max-width: 720px) {
   .brand-responsive .brand-title-image, .brand-responsive .brand-subtitle { display: none; }
   .brand-responsive .brand-mobile-icon { display: block; }

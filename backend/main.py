@@ -440,6 +440,10 @@ async def generate_multi_image(payload: MultiImageRequest, request: Request):
         raise HTTPException(422, '请先配置可用的 MiniMax H3 视频渠道')
     user = current_user(request)
     key = credits.require_key(request) if user['role'] != 'admin' else request.headers.get('Idempotency-Key')
+    if user['role'] != 'admin':
+        from backend.services.subscriptions import check_processing_limit
+        with current.store.transaction() as db:
+            check_processing_limit(db, user['id'], payload)
     prompt_group = resolve_generation_group(payload, request)
     fingerprint_payload = payload.model_dump()
     if prompt_group:
@@ -486,11 +490,15 @@ async def generate_multi_image(payload: MultiImageRequest, request: Request):
 async def generation_preview(payload: MultiImageRequest, request: Request):
     if payload.generation_kind == 'video' and current_user(request)['role'] != 'admin':
         raise HTTPException(403, '批量生视频仅限超级管理员使用')
+    if current_user(request)['role'] != 'admin':
+        from backend.services.subscriptions import check_processing_limit
+        with state(request).store.transaction() as db:
+            check_processing_limit(db, current_user(request)['id'], payload)
     prompt_group = resolve_generation_group(payload, request)
     ids = payload.source_ids + ([payload.reference_file_id] if payload.reference_file_id else [])
     for file_id in ids:
         require_file(request, file_id, purposes={'source', 'output', 'composite'})
-    count = len(prompt_group['templates']) if prompt_group else len(payload.source_ids) * len(payload.aspect_ratios)
+    count = (payload.output_count if payload.mode == 'free' else len(prompt_group['templates']) if prompt_group else len(payload.source_ids)) * (1 if payload.generation_kind == 'video' else len(payload.aspect_ratios))
     user = current_user(request)
     available = credits.balance(state(request).store, user['id'])['available']
     with state(request).store.transaction() as db:
@@ -655,7 +663,7 @@ def task_view(request: Request, task_id: str) -> TaskView:
         })
     return TaskView(
         media_type=rule.get('generation_kind', 'image'),
-        mode=rule.get("mode") if rule.get("mode") in {"shared", "reference", "prompt_group"} else (
+        mode=rule.get("mode") if rule.get("mode") in {"shared", "reference", "prompt_group", "free"} else (
             ("reference" if reference_paths else "shared") if rule.get("multi_image") else None
         ),
         credit_summary=task_credit_summary(current.store, task_id),
@@ -756,14 +764,15 @@ async def retry_task(task_id: str, payload: RetryRequest, request: Request):
 
 
 @app.post('/api/task/{task_id}/jobs/{job_id}/refine')
+@app.post('/api/task/{task_id}/jobs/{job_id}/rerun')
 async def refine_image(task_id: str, job_id: str, payload: RefineRequest, request: Request):
     from backend.services.refinement import prepare
     current = state(request)
     require_task(request, task_id)
     if json.loads(current.store.get_task(task_id)['edit_rule']).get('generation_kind') == 'video':
-        raise HTTPException(422, '视频结果不支持图片优化')
+        raise HTTPException(422, '视频结果不支持图片重试')
     if not payload.prompt.strip():
-        raise HTTPException(422, '请填写优化提示词')
+        raise HTTPException(422, '请填写重试提示词')
     created = prepare(current.store, task_id, job_id, payload.prompt.strip(), credits.require_key(request), current.settings.data_dir)
     if created:
         jobs = current.store.get_jobs(task_id)

@@ -38,7 +38,7 @@ def save_risk(payload: RiskInput, request: Request):
 
 
 def plans(db):
-    return [dict(r) for r in db.execute("SELECT id,name,cost,price_cents,credits,duration_days,newcomer_only FROM membership_plans ORDER BY cost DESC")]
+    return [dict(r) for r in db.execute("SELECT id,name,cost,price_cents,credits,duration_days,newcomer_only,max_processing_count FROM membership_plans ORDER BY cost DESC")]
 
 
 @router.get('/api/recharge')
@@ -50,6 +50,7 @@ def recharge(request: Request):
         setting = db.execute("SELECT value FROM system_settings WHERE key='customer_service_asset'").fetchone()
         plan = json.loads(sub['snapshot']) if sub else dict(db.execute("SELECT * FROM membership_plans WHERE id='ordinary'").fetchone())
         plan = {key: plan[key] for key in ('id', 'name', 'cost', 'price_cents', 'credits')}
+        plan['max_processing_count'] = subscriptions.processing_limit(db, user['id'])
         if sub:
             plan['credits'] = db.execute('SELECT COALESCE(SUM(credits),0) FROM membership_periods WHERE subscription_id=?', (sub['id'],)).fetchone()[0]
         offers = [newcomer.offer(db, user['id'], p['id']) for p in plans(db) if p['newcomer_only']]
@@ -83,6 +84,7 @@ class PlanInput(BaseModel):
     credits: int = Field(strict=True, ge=0, le=10000000)
     duration_days: int = Field(default=0, strict=True, ge=0, le=3650)
     newcomer_only: bool = False
+    max_processing_count: int = Field(default=50, strict=True, ge=1, le=50)
     image_limit: int = Field(default=0, strict=True, ge=0, le=0)
     total_limit: int = Field(default=0, strict=True, ge=0, le=0)
     risk_limit: int = Field(default=0, strict=True, ge=0, le=0)

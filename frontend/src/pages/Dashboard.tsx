@@ -245,7 +245,7 @@ export function Dashboard() {
       <Layout.Content className="workspace-content dashboard-content">
         <div className="dashboard-heading">
           <div>
-            <span className="dashboard-eyebrow dashboard-brand-welcome"><BrandIcon />青柚 · 创作，一目了然。</span>
+            <span className="dashboard-eyebrow dashboard-brand-welcome"><BrandIcon />青柚 · 创作，如此简单。</span>
             <Typography.Title level={2}>数据概览</Typography.Title>
             <Typography.Text type="secondary">任务按创建时间统计；积分消耗按成功结算时间统计。</Typography.Text>
           </div>
@@ -305,7 +305,7 @@ export function Dashboard() {
             style={{ marginBottom: 18 }}
           />
         )}
-        {!isAdmin && <Card style={{ marginBottom: 18 }}><Space size="large" wrap><Statistic title="可用积分" value={usage?.summary.current_available ?? 0} /><Statistic title="冻结积分" value={usage?.summary.current_frozen ?? 0} /><Statistic title="本期消耗积分" value={usage?.summary.consumed ?? 0} /><Typography.Text>{usage?.membership.active ? '会员' : '普通用户'} · 并发 {usage?.membership.concurrency ?? 1} · {usage?.membership.expires_at ? `到期 ${new Date(usage.membership.expires_at).toLocaleString()}` : '未开通会员'}</Typography.Text></Space></Card>}
+        {!isAdmin && <Card style={{ marginBottom: 18 }}><Space size="large" wrap><Statistic title="可用积分" value={usage?.summary.current_available ?? 0} /><Statistic title="本期消耗积分" value={usage?.summary.consumed ?? 0} /><Typography.Text>{usage?.membership.active ? '会员' : '普通用户'} · 并发 {usage?.membership.concurrency ?? 1} · {usage?.membership.expires_at ? `到期 ${new Date(usage.membership.expires_at).toLocaleString()}` : '未开通会员'}</Typography.Text></Space></Card>}
         {loading && !data ? (
           <Card className="panel-card">
             <Skeleton active paragraph={{ rows: 8 }} />

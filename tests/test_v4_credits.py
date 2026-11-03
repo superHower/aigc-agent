@@ -40,6 +40,18 @@ def amounts(store):
     return value['available'], value['frozen']
 
 
+def test_abnormal_frozen_only_reports_ended_tasks(ledger):
+    create(ledger, 'active', 1)
+    assert credits.balance(ledger, 'user')['abnormal_frozen'] == 0
+    # Simulate an interrupted settlement without triggering normal finalization.
+    with ledger.transaction() as db:
+        db.execute("UPDATE tasks SET status='failed' WHERE id='active'")
+    assert credits.balance(ledger, 'user')['abnormal_frozen'] == 1
+    with ledger.transaction() as db:
+        credits.finish(db, 'active_0', False)
+    assert credits.balance(ledger, 'user')['abnormal_frozen'] == 0
+
+
 def test_concurrent_freeze_no_overdraft_and_idempotency(ledger):
     def submit(task):
         try:

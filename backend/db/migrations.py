@@ -349,6 +349,9 @@ def migrate(store):
                 snapshot['duration_days'] = max(1, (snapshot.get('duration_hours', 72) + 23) // 24)
                 db.execute('UPDATE newcomer_plan_claims SET snapshot=? WHERE user_id=? AND plan_id=?', (json.dumps(snapshot), claim['user_id'], claim['plan_id']))
             stamp(db, 16)
+        if 17 not in applied:
+            db.execute('ALTER TABLE membership_plans ADD COLUMN max_processing_count INTEGER NOT NULL DEFAULT 50 CHECK(max_processing_count BETWEEN 1 AND 50)')
+            stamp(db, 17)
 
 
 def stamp(db, version):

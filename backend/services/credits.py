@@ -64,6 +64,10 @@ def balance(store, user_id):
         expire(db, user_id)
         result = dict(db.execute('SELECT * FROM credit_accounts WHERE user_id=?', (user_id,)).fetchone())
         result['lots'] = [dict(r) for r in db.execute('SELECT id,source,available,frozen,expires_at FROM credit_lots WHERE user_id=? ORDER BY created_at DESC', (user_id,))]
+        result['abnormal_frozen'] = db.execute('''SELECT COALESCE(SUM(a.amount),0) FROM credit_reservations r
+            JOIN credit_allocations a ON a.reservation_id=r.id
+            JOIN jobs j ON j.id=r.job_id JOIN tasks t ON t.id=j.task_id
+            WHERE r.user_id=? AND r.state='frozen' AND t.status IN ('completed','partial_failed','failed','cancelled')''', (user_id,)).fetchone()[0]
         return result
 
 

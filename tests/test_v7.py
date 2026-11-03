@@ -195,3 +195,38 @@ def test_daily_risk_and_refund_quote(setup):
         create(store, 'settled-risk', 1)
     assert 'image_limit' not in user.get('/api/recharge').json()['plans'][0]
 
+
+def test_plan_processing_limit_configuration_and_enforcement(setup):
+    store, admin, user, ident = setup
+    plans = admin.get('/api/admin/membership-plans').json()['items']
+    assert all(p['max_processing_count'] == 50 for p in plans)
+    ordinary = next(p for p in plans if p['id'] == 'ordinary')
+    payload = {k: v for k, v in ordinary.items() if k != 'id'}
+    payload['max_processing_count'] = 2
+    assert user.put('/api/admin/membership-plans/ordinary', json=payload).status_code == 403
+    assert admin.put('/api/admin/membership-plans/ordinary', json=payload).status_code == 200
+    assert user.get('/api/recharge').json()['current_plan']['max_processing_count'] == 2
+    for invalid in [0, 51, 1.5, True, '3']:
+        assert admin.put('/api/admin/membership-plans/ordinary', json={**payload, 'max_processing_count': invalid}).status_code == 422
+    for mode in ['shared', 'reference', 'free']:
+        request = {'mode': mode, 'source_ids': ['a', 'b', 'c'] if mode != 'free' else ['a'], 'prompt': 'test'}
+        if mode == 'free':
+            request['output_count'] = 3
+        if mode == 'reference':
+            request['reference_file_id'] = 'reference'
+        for endpoint in ['/api/generate/preview', '/api/generate/multi-image']:
+            response = user.post(endpoint, json=request, headers={'Idempotency-Key': f'limit-{mode}'})
+            assert response.status_code == 422, response.text
+            assert '最大处理数为 2' in response.json()['detail']
+    with store.transaction() as db:
+        credits.begin(db)
+        subscriptions.assign(db, ident, 'weekly')
+    weekly = next(p for p in plans if p['id'] == 'weekly')
+    assert admin.put('/api/admin/membership-plans/weekly', json={k: (4 if k == 'max_processing_count' else v) for k, v in weekly.items() if k != 'id'}).status_code == 200
+    assert user.get('/api/recharge').json()['current_plan']['max_processing_count'] == 4
+    from backend.models.schemas import MultiImageRequest
+    with store.transaction() as db:
+        for mode in ['shared', 'reference', 'free']:
+            valid = MultiImageRequest(source_ids=['a'] if mode == 'free' else ['a', 'b', 'c', 'd'], mode=mode, prompt='test', output_count=4 if mode == 'free' else 1)
+            subscriptions.check_processing_limit(db, ident, valid)
+

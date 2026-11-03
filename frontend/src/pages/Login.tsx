@@ -12,7 +12,7 @@ export function Login() {
     <Card>
       <div className="auth-brand"><Brand /></div>
       <Typography.Title level={2}>登录青柚</Typography.Title>
-      <Typography.Paragraph type="secondary">登录后管理自己的图片、任务和模板。</Typography.Paragraph>
+      <Typography.Paragraph type="secondary">青柚 · 创作，如此简单。</Typography.Paragraph>
       {location.state?.notice && <Alert type="success" message={location.state.notice} />}
       {error && <Alert type="error" message={error} style={{ marginBottom: 16 }} />}
       <Form layout="vertical" onFinish={async (values) => {

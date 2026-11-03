@@ -160,11 +160,12 @@ class BatchRequest(BaseModel):
 
 class MultiImageRequest(BaseModel):
     model_config = {"extra": "forbid"}
-    source_ids: list[str] = Field(min_length=1, max_length=50)
-    mode: Literal["shared", "reference", "prompt_group"] = "shared"
+    source_ids: list[str] = Field(default_factory=list, max_length=50)
+    mode: Literal["shared", "reference", "prompt_group", "free"] = "shared"
+    output_count: int = Field(default=1, ge=1, le=50, strict=True)
     prompt_group_id: str | None = None
     prompt: str = Field(default="", max_length=32000)
-    aspect_ratios: list[Literal["original", "1:1", "3:4", "16:9"]] = Field(default_factory=lambda: ["original"], min_length=1, max_length=4)
+    aspect_ratios: list[Literal["original", "1:1", "3:4", "16:9", "9:16", "4:3"]] = Field(default_factory=lambda: ["original"], min_length=1, max_length=6)
     preserve_natural_proportions: bool = False
     reference_file_id: str | None = None
     reference_component: str = Field(default="", max_length=1000)
@@ -176,6 +177,22 @@ class MultiImageRequest(BaseModel):
     video_aspect_ratio: Literal['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'] = '16:9'
     video_mode: Literal['first_last_frame', 'omni_reference'] = 'omni_reference'
     video_duration: int = Field(default=5, ge=4, le=15, strict=True)
+
+    @model_validator(mode='after')
+    def validate_free_creation(self):
+        if self.mode != 'free':
+            if not self.source_ids:
+                raise ValueError('请上传待处理图片')
+            if self.output_count != 1:
+                raise ValueError('仅自由创作模式支持指定创作数量')
+            return self
+        if len(self.source_ids) > 1:
+            raise ValueError('自由创作模式最多上传一张图片')
+        if not self.prompt.strip():
+            raise ValueError('请填写创作提示词')
+        if self.ocr_enabled or self.reference_file_id or self.prompt_group_id or self.per_source_overrides or self.reference_component.strip():
+            raise ValueError('自由创作模式仅使用一张图片和一个提示词')
+        return self
 
     @model_validator(mode='after')
     def validate_video(self):
@@ -267,7 +284,7 @@ class JobView(BaseModel):
 
 class TaskView(BaseModel):
     media_type: Literal['image', 'video'] = 'image'
-    mode: Literal["shared", "reference", "prompt_group"] | None = None
+    mode: Literal["shared", "reference", "prompt_group", "free"] | None = None
     credit_summary: dict[str, int] = Field(default_factory=dict)
     auto_retry_count: int = 0
     auto_retry_limit: int = 3

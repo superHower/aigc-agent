@@ -16,3 +16,7 @@ export function BrandIcon() {
 export function BrandLoading() {
   return <div className="brand-loading" role="status"><BrandIcon /><span>青柚 · 加载中…</span></div>
 }
+
+export function BrandProgress() {
+  return <div className="brand-progress" role="status" aria-live="polite"><span className="brand-progress-icon"><BrandIcon /></span><span>青柚正在努力生成，请稍候…</span></div>
+}

@@ -26,8 +26,8 @@ class ImageEditor:
         self,
         *,
         job_id: str,
-        input_path: Path,
-        mask_path: Path,
+        input_path: Path | None,
+        mask_path: Path | None,
         reference_path: Path | None = None,
         reference_paths: list[Path] | None = None,
         prompt: str,
@@ -37,15 +37,15 @@ class ImageEditor:
         request_timeout: float,
         on_dispatch=None,
     ) -> tuple[Path, dict[str, Any]]:
-        input_bytes = input_path.read_bytes()
-        mask_bytes = mask_path.read_bytes()
+        input_bytes = input_path.read_bytes() if input_path else b''
+        mask_bytes = mask_path.read_bytes() if mask_path else b''
         model = self.model_registry.resolved_model("edit")
         started_at = _utc_now()
         snapshot = {
             "job_id": job_id,
-            "input_path": str(input_path),
+            "input_path": str(input_path) if input_path else None,
             "input_sha256": hashlib.sha256(input_bytes).hexdigest(),
-            "mask_path": str(mask_path),
+            "mask_path": str(mask_path) if mask_path else None,
             "mask_sha256": hashlib.sha256(mask_bytes).hexdigest(),
             "reference_paths": [str(path) for path in (reference_paths or ([reference_path] if reference_path else []))],
             "prompt": prompt,
@@ -60,17 +60,18 @@ class ImageEditor:
         snapshot_path.write_text(json.dumps(snapshot, ensure_ascii=False, indent=2), encoding="utf-8")
 
         with ExitStack() as stack:
-            image_file = stack.enter_context(input_path.open("rb"))
-            mask_file = stack.enter_context(mask_path.open("rb"))
-            image_inputs = [image_file]
+            image_file = stack.enter_context(input_path.open("rb")) if input_path else None
+            mask_file = stack.enter_context(mask_path.open("rb")) if mask_path else None
+            image_inputs = [image_file] if image_file else []
             reference_files = [stack.enter_context(path.open("rb")) for path in (reference_paths or ([reference_path] if reference_path else []))]
             image_inputs.extend(reference_files)
             if on_dispatch:
                 on_dispatch()
-            result = await self.client.images.edit(
+            method = self.client.images.edit if input_path else self.client.images.generate
+            image_options = {'image': image_inputs, 'mask': mask_file} if input_path else {}
+            result = await method(
                 model=model,
-                image=image_inputs,
-                mask=mask_file,
+                **image_options,
                 prompt=prompt,
                 size=size,
                 quality=quality,

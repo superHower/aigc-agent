@@ -9,12 +9,12 @@ import { NewcomerOffer, type NewcomerPromotion } from '../components/NewcomerOff
 
 type Entry = { id: string; event: string; available_delta: number; frozen_delta: number; created_at: string }
 type Lot = { id: string; source: string; available: number; frozen: number; expires_at: string | null }
-export type Plan = { id: string; name: string; cost: number; price_cents: number; credits: number; duration_days: number; newcomer_only: boolean; image_limit: number; total_limit: number; risk_limit: number }
+export type Plan = { id: string; name: string; cost: number; price_cents: number; credits: number; duration_days: number; newcomer_only: boolean; max_processing_count: number; image_limit: number; total_limit: number; risk_limit: number }
 export const issuance = (id: string) => ({ ordinary: '无', weekly: '立即到账，会员期内有效', monthly: '立即到账，会员期内有效', quarterly: '立即到账，会员期内有效' }[id] ?? '')
 const labels: Record<string, string> = { grant: '发放', freeze: '冻结', settle: '成功扣费', release: '释放', expire: '到期', adjust: '管理员调整' }
 const sources: Record<string, string> = { membership: '会员赠送积分', paid: '通用积分包', adjustment: '客服充值通用积分', trial: '注册 / 体验赠送积分' }
 export function Credits() {
-  const [balance, setBalance] = useState<{ available: number; frozen: number; lots: Lot[] } | null>(null)
+  const [balance, setBalance] = useState<{ available: number; frozen: number; abnormal_frozen: number; lots: Lot[] } | null>(null)
   const [entries, setEntries] = useState<Entry[]>([])
   const [offset, setOffset] = useState(0)
   const [error, setError] = useState('')
@@ -26,7 +26,7 @@ export function Credits() {
   }, [offset])
   return <div className="app-shell"><AppHeader /><main className="workspace-content"><Space direction="vertical" className="page-stack" size="large">
     {error && <Alert type="error" message={error} />}
-    <FrozenCreditsNotice amount={balance?.frozen ?? 0} />
+    <FrozenCreditsNotice amount={balance?.abnormal_frozen ?? 0} abnormal />
     {recharge?.newcomer_offers.map(offer => <NewcomerOffer key={offer.plan.id} offer={offer} serviceUrl={recharge?.customer_service_url} />)}
     <Card title={<span className="branded-card-title"><BrandIcon />充值中心</span>} loading={!balance}>
       <div className="recharge-layout">
@@ -34,7 +34,6 @@ export function Credits() {
           <CreditBreakdown lots={balance?.lots} loading={!balance} />
           <Space size="large" wrap>
             <Statistic title="可用积分" value={balance?.available ?? 0} />
-            <Statistic title="任务冻结" value={balance?.frozen ?? 0} />
             <Statistic title="当前套餐" value={recharge?.current_plan.name ?? '—'} />
             <Statistic title="每张消耗积分" value={recharge?.current_plan.cost ?? 25} />
           </Space>
@@ -53,6 +52,7 @@ export function Credits() {
           </div>
           <Statistic className="plan-price" title="会员费" prefix="¥" value={plan.price_cents / 100} precision={2} />
           <dl className="plan-details">
+            <div><dt>最大处理数</dt><dd>{plan.max_processing_count} <span>张 / 次</span></dd></div>
             <div><dt>每张消耗</dt><dd>{plan.cost.toLocaleString()} <span>积分 / 张</span></dd></div>
             <div><dt>赠送积分</dt><dd>{plan.credits.toLocaleString()} <span>积分</span></dd></div>
             <div className="plan-output"><dt>预计可做</dt><dd>{plan.cost ? Math.floor(plan.credits / plan.cost).toLocaleString() : 0} <span>张图</span></dd></div>
@@ -63,7 +63,7 @@ export function Credits() {
       {recharge && !recharge.plans.length && <Empty description="暂无套餐" />}
       <Typography.Paragraph className="plan-refund-note" type="secondary">退款按未使用会员积分比例计算；已使用积分不退，赠送积分不折现，到期作废。通用积分包按未使用积分 ÷ 100 折算退款，请联系客服处理。</Typography.Paragraph>
     </Card>
-    <Card title="积分来源"><Table rowKey="id" dataSource={balance?.lots} pagination={false} columns={[{ title: '来源', dataIndex: 'source', render: (v: string) => sources[v] ?? v }, { title: '可用', dataIndex: 'available' }, { title: '冻结', dataIndex: 'frozen' }, { title: '到期时间', dataIndex: 'expires_at', render: (v: string | null) => v ? new Date(v).toLocaleString() : '永久有效' }]} /></Card>
-    <Card title="积分明细"><Table rowKey="id" dataSource={entries} pagination={false} columns={[{ title: '事件', dataIndex: 'event', render: (v: string) => labels[v] ?? v }, { title: '可用变动', dataIndex: 'available_delta' }, { title: '冻结变动', dataIndex: 'frozen_delta' }, { title: '时间', dataIndex: 'created_at', render: (v: string) => new Date(v).toLocaleString() }]} /><Space><Button disabled={!offset} onClick={() => setOffset(offset - 50)}>上一页</Button><Button disabled={entries.length < 50} onClick={() => setOffset(offset + 50)}>下一页</Button></Space></Card>
+    <Card title="积分来源"><Table rowKey="id" dataSource={balance?.lots} pagination={false} columns={[{ title: '来源', dataIndex: 'source', render: (v: string) => sources[v] ?? v }, { title: '可用', dataIndex: 'available' }, ...(balance?.abnormal_frozen ? [{ title: '冻结', dataIndex: 'frozen' }] : []), { title: '到期时间', dataIndex: 'expires_at', render: (v: string | null) => v ? new Date(v).toLocaleString() : '永久有效' }]} /></Card>
+    <Card title="积分明细"><Table rowKey="id" dataSource={balance?.abnormal_frozen ? entries : entries.filter(entry => !['freeze', 'release'].includes(entry.event))} pagination={false} columns={[{ title: '事件', dataIndex: 'event', render: (v: string) => labels[v] ?? v }, { title: '可用变动', render: (_: unknown, entry: Entry) => entry.event === 'settle' ? entry.frozen_delta : entry.available_delta }, ...(balance?.abnormal_frozen ? [{ title: '冻结变动', dataIndex: 'frozen_delta' }] : []), { title: '时间', dataIndex: 'created_at', render: (v: string) => new Date(v).toLocaleString() }]} /><Space><Button disabled={!offset} onClick={() => setOffset(offset - 50)}>上一页</Button><Button disabled={entries.length < 50} onClick={() => setOffset(offset + 50)}>下一页</Button></Space></Card>
   </Space></main></div>
 }

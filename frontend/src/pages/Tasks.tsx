@@ -10,7 +10,7 @@ export function Tasks() {
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
   const [loading, setLoading] = useState(true)
-  const pageSize = 20
+  const pageSize = 9
   useEffect(() => {
     let active = true
     const load = async () => {
@@ -35,7 +35,7 @@ export function Tasks() {
           <Link className="task-history-images" to={`/tasks/${task.id}`} aria-label={`查看任务 ${task.id} 详情`}>
               <div className="task-history-image">
                 <span className="task-history-image-label">原待图</span>
-                {firstJob ? <Image preview={false} src={`/api/files/${firstJob.source_id}`} alt={firstJob.source_filename ?? '原待图'} /> : <div className="task-history-placeholder">暂无原图</div>}
+                {firstJob?.source_id ? <Image preview={false} src={`/api/files/${firstJob.source_id}`} alt={firstJob.source_filename ?? '原待图'} /> : <div className="task-history-placeholder">暂无原图</div>}
               </div>
               <div className="task-history-image">
                 <span className="task-history-image-label">生成结果</span>
@@ -44,7 +44,7 @@ export function Tasks() {
           </Link>
           <div className="task-history-footer">
             <dl className="task-history-meta">
-              <div><dt>模式</dt><dd><Tag>{task.media_type === 'video' ? '\u89c6\u9891 / ' : ''}{task.mode === 'reference' ? '参考图组合模式' : task.mode === 'shared' ? '多图共用提示词模式' : task.mode === 'prompt_group' ? '一图多提示词模式' : '其他模式'}</Tag></dd></div>
+              <div><dt>模式</dt><dd><Tag>{task.media_type === 'video' ? '\u89c6\u9891 / ' : ''}{task.mode === 'free' ? '自由创作模式' : task.mode === 'reference' ? '参考图组合模式' : task.mode === 'shared' ? '多图共用提示词模式' : task.mode === 'prompt_group' ? '一图多提示词模式' : '其他模式'}</Tag></dd></div>
               <div><dt>状态</dt><dd><Tag color={colors[task.status]}>{task.status}</Tag></dd></div>
               <div className="task-history-progress"><dt>进度</dt><dd>{task.completed_jobs}/{task.total_jobs}</dd></div>
               <div className="task-history-updated"><dt>更新时间</dt><dd>{task.updated_at ? <time dateTime={task.updated_at}>{new Date(task.updated_at).toLocaleString()}</time> : '—'}</dd></div>

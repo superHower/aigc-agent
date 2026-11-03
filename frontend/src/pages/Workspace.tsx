@@ -43,12 +43,15 @@ import { PromptTemplatePicker } from '../components/PromptTemplatePicker'
 import { useAuth } from '../components/AuthProvider'
 import { usePromptLibrary } from '../hooks/usePromptLibrary'
 import { WorkspaceUpload } from '../components/WorkspaceUpload'
+import { BrandProgress } from '../components/Brand'
 
 const ratioOptions = [
   { label: '原比例', value: 'original' },
   { label: '1:1', value: '1:1' },
   { label: '3:4', value: '3:4' },
   { label: '16:9', value: '16:9' },
+  { label: '9:16', value: '9:16' },
+  { label: '4:3', value: '4:3' },
 ]
 const terminalStatuses = ['completed', 'partial_failed', 'failed', 'cancelled']
 const naturalProportionsInstruction = '必须保持主体、文字和其他内容的自然比例，禁止拉伸、挤压或变形。'
@@ -59,13 +62,14 @@ export function Workspace() {
   const isAdmin = user?.role === 'admin'
   const [available, setAvailable] = useState<number | null>(null)
   const [costPerImage, setCostPerImage] = useState(20)
+  const [maxProcessingCount, setMaxProcessingCount] = useState(50)
   const submission = useRef<{ payload: string; key: string } | null>(null)
   useEffect(() => {
     if (isAdmin) {
       setAvailable(0)
       return
     }
-    const refresh = () => Promise.all([api.get('/account/credits'), api.get('/recharge')]).then(([r, c]) => { setAvailable(r.data.available); setCostPerImage(c.data.current_plan.cost) }).catch(() => setAvailable(null))
+    const refresh = () => Promise.all([api.get('/account/credits'), api.get('/recharge')]).then(([r, c]) => { setAvailable(r.data.available); setCostPerImage(c.data.current_plan.cost); setMaxProcessingCount(c.data.current_plan.max_processing_count) }).catch(() => setAvailable(null))
     void refresh()
     const timer = window.setInterval(() => void refresh(), 10000)
     return () => window.clearInterval(timer)
@@ -73,6 +77,11 @@ export function Workspace() {
   const [sharedFiles, setSharedFiles] = useState<UploadedFile[]>([])
   const [referenceFiles, setReferenceFiles] = useState<UploadedFile[]>([])
   const [targetFiles, setTargetFiles] = useState<UploadedFile[]>([])
+  const [freeFiles, setFreeFiles] = useState<UploadedFile[]>([])
+  const [freePrompt, setFreePrompt] = useState('')
+  const [outputCount, setOutputCount] = useState<number | null>(1)
+  const processingLimit = isAdmin ? 50 : maxProcessingCount
+  const validOutputCount = outputCount !== null && Number.isInteger(outputCount) && outputCount >= 1 && outputCount <= processingLimit
   const [groupFiles, setGroupFiles] = useState<UploadedFile[]>([])
   const [analysis, setAnalysis] = useState<AnalysisFile[]>([])
   const [ocrEnabled, setOcrEnabled] = useState(false)
@@ -81,7 +90,7 @@ export function Workspace() {
   const [replacements, setReplacements] = useState<
     Record<string, Record<string, { replace: string; enabled: boolean }>>
   >({})
-  const [mode, setMode] = useState<'shared' | 'reference' | 'prompt_group'>('shared')
+  const [mode, setMode] = useState<'shared' | 'reference' | 'prompt_group' | 'free'>('shared')
   const library = usePromptLibrary()
   const [promptGroups, setPromptGroups] = useState<PromptGroup[]>([])
   const [promptGroupId, setPromptGroupId] = useState<string>()
@@ -96,11 +105,12 @@ export function Workspace() {
   useEffect(() => { if (mode === 'prompt_group') { void refreshGroups(); void library.refresh() } }, [mode])
   const [prompt, setPrompt] = useState('')
   const [ratios, setRatios] = useState<string[]>(['original'])
-  const files = mode === 'shared' ? sharedFiles : mode === 'reference' ? targetFiles : groupFiles
-  const setFiles = mode === 'shared' ? setSharedFiles : mode === 'reference' ? setTargetFiles : setGroupFiles
+  const files = mode === 'shared' ? sharedFiles : mode === 'reference' ? targetFiles : mode === 'free' ? freeFiles : groupFiles
+  const setFiles = mode === 'shared' ? setSharedFiles : mode === 'reference' ? setTargetFiles : mode === 'free' ? setFreeFiles : setGroupFiles
   const referenceId = referenceFiles[0]?.file_id
   const [referencePrompt, setReferencePrompt] = useState('')
-  const activePrompt = mode === 'reference' ? referencePrompt : prompt
+  const [groupPrompt, setGroupPrompt] = useState('')
+  const activePrompt = mode === 'reference' ? referencePrompt : mode === 'free' ? freePrompt : mode === 'prompt_group' ? groupPrompt : prompt
   const togglePromptInstruction = (instruction: string, enabled: boolean) => {
     const update = (value: string) => {
       if (enabled) return value.includes(instruction)
@@ -108,14 +118,16 @@ export function Workspace() {
       return value.replace(`\n${instruction}`, '').replace(instruction, '')
     }
     if (mode === 'reference') setReferencePrompt(update)
+    else if (mode === 'free') setFreePrompt(update)
+    else if (mode === 'prompt_group') setGroupPrompt(update)
     else setPrompt(update)
   }
-  const [quality, setQuality] = useState('high')
+  const quality = 'high'
   const [videoResolution, setVideoResolution] = useState<string>()
   const [videoRatio, setVideoRatio] = useState<string>()
   const [videoMode, setVideoMode] = useState<string>()
   const [videoDuration, setVideoDuration] = useState(5)
-  const [rightsConfirmed, setRightsConfirmed] = useState(false)
+  const rightsConfirmed = true
   const [uploading, setUploading] = useState(false)
   const [analyzing, setAnalyzing] = useState(false)
   const [submitting, setSubmitting] = useState(false)
@@ -127,7 +139,7 @@ export function Workspace() {
   const sourceIds = files.map(file => file.file_id)
   const selectedGroup = promptGroups.find(group => group.id === promptGroupId)
   const groupTemplates = selectedGroup?.template_ids.map(id => library.templates.find(template => template.id === id)) ?? []
-  const imageCount = mode === 'prompt_group' ? (sourceIds.length ? groupTemplates.length : 0) : sourceIds.length * ratios.length
+  const imageCount = (mode === 'free' ? (validOutputCount ? outputCount! : 0) : mode === 'prompt_group' ? (sourceIds.length ? groupTemplates.length : 0) : sourceIds.length) * ratios.length
   const ocrSteps =
     ocrEnabled && mode === 'shared'
       ? analysis.reduce(
@@ -177,7 +189,7 @@ export function Workspace() {
 
   const makeUploadProps = (role: 'source' | 'reference'): UploadProps => {
     const existing = role === 'reference' ? referenceFiles : files
-    const limit = role !== 'source' || mode === 'prompt_group' ? 1 : 50
+    const limit = role !== 'source' || mode === 'prompt_group' || mode === 'free' ? 1 : processingLimit
     const save = role === 'reference' ? setReferenceFiles : setFiles
     return {
       multiple: limit > 1,
@@ -219,8 +231,16 @@ export function Workspace() {
       message.warning('请确认拥有素材使用权')
       return
     }
-    if (!sourceIds.length || (mode !== 'prompt_group' && !ratios.length)) {
+    if ((mode !== 'free' && !sourceIds.length) || (kind === 'image' && !ratios.length)) {
       message.warning('请选择待处理图片和至少一种比例')
+      return
+    }
+    if (mode === 'free' && (sourceIds.length > 1 || !freePrompt.trim() || !validOutputCount)) {
+      message.warning(`请填写提示词，图片可选，创作数量须为 1–${processingLimit} 的整数`)
+      return
+    }
+    if (['shared', 'reference'].includes(mode) && sourceIds.length > processingLimit) {
+      message.warning(`当前套餐最多处理 ${processingLimit} 张图片，请移除多余图片`)
       return
     }
     if (mode === 'shared' && !prompt.trim()) {
@@ -253,17 +273,18 @@ export function Workspace() {
         ...(kind === 'video' ? { video_resolution: videoResolution, video_aspect_ratio: videoRatio, video_mode: videoMode, video_duration: videoDuration } : {}),
         source_ids: sourceIds,
         mode,
-        prompt: mode === 'prompt_group' ? '' : mode === 'reference' ? referencePrompt : prompt,
-        aspect_ratios: mode === 'prompt_group' ? ['original'] : ratios,
+        prompt: activePrompt,
+        aspect_ratios: kind === 'video' ? ['original'] : ratios,
+        ...(mode === 'free' ? { output_count: outputCount } : {}),
         prompt_group_id: mode === 'prompt_group' ? promptGroupId : undefined,
         reference_file_id: mode === 'reference' ? referenceId : undefined,
         ocr_enabled: isAdmin && ocrEnabled && mode === 'shared',
-        per_source_overrides: mode === 'prompt_group' ? {} : overrides,
+        per_source_overrides: mode === 'prompt_group' || mode === 'free' ? {} : overrides,
         quality,
       }
       const preview = (await api.post('/generate/preview', payload)).data
       setAvailable(preview.available)
-      if (preview.required_credits > preview.available) { message.error('可用积分不足。如有任务预留积分，请在任务历史查看进度，等待完成或取消任务后释放；也可前往充值中心充值。本次未扣费。'); return }
+      if (preview.required_credits > preview.available) { message.error('可用积分不足，请前往充值中心充值。本次未扣费。'); return }
       const serialized = JSON.stringify(payload)
       if (submission.current?.payload !== serialized) submission.current = { payload: serialized, key: idempotencyKey() }
       const result = await generateMultiImage(payload, submission.current!.key)
@@ -297,10 +318,11 @@ export function Workspace() {
                 items={[
                   { key: 'shared', label: '多图共用提示词', disabled: uploading || analyzing || submitting },
                   { key: 'reference', label: '参考图组合', disabled: uploading || analyzing || submitting },
+                  { key: 'free', label: '自由创作', disabled: uploading || analyzing || submitting },
                   { key: 'prompt_group', label: '一图多提示词', disabled: uploading || analyzing || submitting },
                 ]}
                 onChange={(value) => {
-                  setMode(value as 'shared' | 'reference' | 'prompt_group')
+                  setMode(value as 'shared' | 'reference' | 'prompt_group' | 'free')
                   if (value !== 'shared') setOcrEnabled(false)
                   setSelectedFile(null)
                   setActiveBlockId(null)
@@ -308,7 +330,7 @@ export function Workspace() {
               />
               <div className={mode === 'reference' ? 'workspace-reference-uploads' : undefined}>
                 {mode === 'reference' && <WorkspaceUpload title="参考图" files={referenceFiles} limit={1} uploadProps={makeUploadProps('reference')} onRemove={() => setReferenceFiles([])} />}
-                <WorkspaceUpload title={mode === 'shared' ? '上传图片' : '待处理图'} files={files} limit={mode === 'prompt_group' ? 1 : 50} uploadProps={makeUploadProps('source')} onRemove={removeFile} selectedId={currentFile?.file_id} onSelect={setSelectedFile} />
+                <WorkspaceUpload title={mode === 'free' ? '创作参考图（可选）' : mode === 'shared' ? '上传图片' : '待处理图'} files={files} limit={mode === 'prompt_group' || mode === 'free' ? 1 : processingLimit} uploadProps={makeUploadProps('source')} onRemove={removeFile} selectedId={currentFile?.file_id} onSelect={setSelectedFile} />
               </div>
               {ocrEnabled && mode === 'shared' && currentAnalysis && <Card className="panel-card" title="文字识别预览"><AnnotatedImage analysis={currentAnalysis} activeBlockId={activeBlockId} onSelect={block => setActiveBlockId(block.id)} /></Card>}
               <Card title={mode === 'prompt_group' ? '提示词组与生成设置' : '提示词与生成设置'} className="panel-card">
@@ -320,7 +342,18 @@ export function Workspace() {
                   {(groupError || library.error) && <Alert type="error" message={groupError || library.error} />}
                   {selectedGroup && !groupTemplates.length && <Alert type="warning" message="该组为空，请先添加提示词模板" />}
                   {groupTemplates.map((template, index) => <Card size="small" key={selectedGroup!.template_ids[index]} title={`${index + 1}. ${template?.name ?? '模板已不可访问，请重新编辑组'}`}><Typography.Paragraph style={{ whiteSpace: 'pre-wrap', margin: 0 }} ellipsis={{ rows: 3, expandable: true }}>{template?.content}</Typography.Paragraph></Card>)}
-                  <Typography.Text type="secondary">每条提示词独立处理同一张原图，按组内顺序各生成一张原比例图片。</Typography.Text>
+                  <Typography.Text type="secondary">每条提示词按所选比例独立处理同一张原图，统一补充要求应用于组内每条提示词。</Typography.Text>
+                  <Typography.Title level={5}>统一补充要求（可选）</Typography.Title>
+                  <PromptTemplatePicker value={groupPrompt} onChange={setGroupPrompt} />
+                  <Input.TextArea aria-label="统一补充要求" value={groupPrompt} onChange={event => setGroupPrompt(event.target.value)} maxLength={32000} showCount autoSize={{ minRows: 4, maxRows: 10 }} placeholder="填写应用于组内所有提示词的补充要求" />
+                </Space>
+              ) : mode === 'free' ? (
+                <Space direction="vertical" className="page-stack option-card">
+                  <Typography.Title level={5}>创作提示词</Typography.Title>
+                  <PromptTemplatePicker value={freePrompt} onChange={setFreePrompt} />
+                  <Input.TextArea aria-label="创作提示词" value={freePrompt} onChange={event => setFreePrompt(event.target.value)} maxLength={32000} showCount autoSize={{ minRows: 4, maxRows: 10 }} placeholder="描述你想创作的画面，可仅凭提示词生图，也可上传一张图片作为创作参考。" />
+                  <Space><Typography.Text>创作数量</Typography.Text><InputNumber aria-label="创作数量" min={1} max={processingLimit} step={1} value={outputCount} onChange={setOutputCount} /></Space>
+                  <Typography.Text type="secondary">当前最多创作 {processingLimit} 次；</Typography.Text>
                 </Space>
               ) : mode === 'shared' ? (
                 <div className="option-card">
@@ -354,10 +387,10 @@ export function Workspace() {
                 </Space>
               )}
               <Space direction="vertical" size="middle" className="page-stack">
-                {mode !== 'prompt_group' && <>
+                <>
                 <Typography.Text strong>输出比例（每种比例生成一张，独立处理）</Typography.Text>
                 <Checkbox.Group
-                  options={ratioOptions}
+                  options={ratioOptions.map(option => mode === 'free' && !files.length && option.value === 'original' ? { ...option, label: '默认（1:1）' } : option)}
                   value={ratios}
                   onChange={(values) => setRatios(values.map(String))}
                 />
@@ -377,21 +410,10 @@ export function Workspace() {
                   />
                   <Typography.Text>适配画布并保留完整主体</Typography.Text>
                 </Space>
-                </>}
-                <Space>
-                  <Typography.Text>质量</Typography.Text>
-                  <Select
-                    value={quality}
-                    onChange={setQuality}
-                    options={['low', 'medium', 'high', 'xhigh', 'max'].map((value) => ({
-                      value,
-                      label: value,
-                    }))}
-                  />
-                </Space>
+                </>
                 <Alert
                   type="info"
-                  message={isAdmin ? `预计生成 ${imageCount} 张图片${ocrSteps ? `，另有 ${ocrSteps} 个文字编辑步骤` : ''}；成本请在经营总览按调用记录查看。` : `预计生成 ${imageCount} 张，需要 ${imageCount * costPerImage} 积分；可用 ${available ?? '加载中'}。成功扣费，最终失败或取消释放；文字识别免费。`}
+                  message={isAdmin ? `预计生成 ${imageCount} 张图片${ocrSteps ? `，另有 ${ocrSteps} 个文字编辑步骤` : ''}；成本请在经营总览按调用记录查看。` : `预计生成 ${imageCount} 张，需要 ${imageCount * costPerImage} 积分；可用 ${available ?? '加载中'}。`}
                 />
               </Space>
             </Card>
@@ -432,17 +454,11 @@ export function Workspace() {
                 </Space>
               </Space>}
               <Space wrap>
-                <Checkbox
-                  checked={rightsConfirmed}
-                  onChange={(event) => setRightsConfirmed(event.target.checked)}
-                >
-                  我确认拥有素材使用权
-                </Checkbox>
                 <Button
                   type="primary"
                   icon={<PlayCircleOutlined />}
                   loading={submitting}
-                  disabled={!files.length || (mode === 'prompt_group' && (!imageCount || groupsLoading || library.loading || !!groupError || !!library.error || groupTemplates.some(template => !template))) || uploading || analyzing || submitting || (!!task && !terminalStatuses.includes(task.status)) || (!isAdmin && (available === null || available < imageCount))}
+                  disabled={(mode !== 'free' && !files.length) || !ratios.length || (['shared', 'reference'].includes(mode) && files.length > processingLimit) || (mode === 'free' && (!validOutputCount || !freePrompt.trim())) || (mode === 'prompt_group' && (!imageCount || groupsLoading || library.loading || !!groupError || !!library.error || groupTemplates.some(template => !template))) || uploading || analyzing || submitting || (!!task && !terminalStatuses.includes(task.status)) || (!isAdmin && (available === null || available < imageCount * costPerImage))}
                   onClick={() => void generate()}
                 >
                   {mode === 'prompt_group' ? '提交批量生图任务' : '提交批量任务'}
@@ -472,6 +488,7 @@ export function Workspace() {
                           : 'active'
                   }
                 />
+                {(!task || !terminalStatuses.includes(task.status)) && <BrandProgress />}
                 <Space wrap>
                   <Tag>{task?.status ?? 'queued'}</Tag>
                   <Typography.Text>
@@ -485,8 +502,8 @@ export function Workspace() {
                     排队 {task?.jobs.filter((job) => job.status === 'pending').length ?? 0}
                   </Typography.Text>
                   <Typography.Text>全局并发上限 {task?.max_concurrency ?? '—'}</Typography.Text>
-                  {isAdmin ? <Typography.Text>实际成本以核实账单为准</Typography.Text> : <Typography.Text>已扣 {task?.credit_summary?.settled ?? 0} · 冻结 {task?.credit_summary?.frozen ?? 0} · 释放 {task?.credit_summary?.released ?? 0} 积分</Typography.Text>}
-                  {!isAdmin && <FrozenCreditsNotice amount={task?.credit_summary?.frozen ?? 0} taskId={taskId ?? undefined} />}
+                  {isAdmin ? <Typography.Text>实际成本以核实账单为准</Typography.Text> : <Typography.Text>已扣 {task?.credit_summary?.settled ?? 0} 积分</Typography.Text>}
+                  {!isAdmin && <FrozenCreditsNotice amount={task?.credit_summary?.frozen ?? 0} abnormal={!!task && terminalStatuses.includes(task.status)} taskId={taskId ?? undefined} />}
                   <Popconfirm
                     title="确定取消本次任务吗？"
                     description="排队中的步骤会停止，正在执行的步骤可能在当前请求结束后停止。"

@@ -13,12 +13,16 @@ from tests.test_v4_credits import ledger
 from tests.test_v4_migrations import postgres_store
 
 
-def test_refinement_keeps_task_and_other_results_and_uses_generated_image(ledger, tmp_path):
+def test_retry_keeps_task_and_other_results_and_uses_original_image(ledger, tmp_path):
+    source = tmp_path / 'source.png'
+    Image.new('RGB', (20, 10), 'red').save(source)
+    from backend.db.task_store import utc_now
+    ledger.register_file(dict(id='source', original_name='source.png', path=str(source), mime_type='image/png', width=20, height=10, size=source.stat().st_size, created_at=utc_now()))
     result = tmp_path / 'result.png'
     Image.new('RGB', (16, 12), 'blue').save(result)
     jobs = [dict(id='good', source_id='source', step='custom_original', prompt='old', mask_path='', input_path='missing', status='done', output_path=str(result)),
             dict(id='failed', source_id='source', step='custom_original', prompt='old', mask_path='', input_path='missing', status='failed')]
-    rule = {'multi_image': True, 'size': 'auto', 'quality': 'high', 'output_format': 'png', 'reference_paths': ['must-not-be-used'], 'outputs': {'good': {'variant': True}}}
+    rule = {'multi_image': True, 'size': 'auto', 'quality': 'high', 'output_format': 'png', 'reference_paths': [str(source)], 'outputs': {'good': {'variant': True, 'width': 16, 'height': 12}}}
     ledger.create_batch('task', ['source'], rule, jobs, owner_id='user')
     with ledger.transaction() as db:
         db.execute("UPDATE tasks SET status='partial_failed',billable=1 WHERE id='task'")
@@ -40,11 +44,19 @@ def test_refinement_keeps_task_and_other_results_and_uses_generated_image(ledger
         await manager.running_tasks['task']
     asyncio.run(run())
     assert len(calls) == 1
-    assert calls[0]['input_path'] == result
+    assert calls[0]['input_path'] == source
     assert calls[0]['prompt'] == 'fix edge'
-    assert calls[0]['reference_paths'] == []
+    assert calls[0]['reference_paths'] == [source]
     assert ledger.get_job('good')['output_path'] == str(result)
     assert ledger.get_job('failed')['status'] == 'failed'
     assert ledger.get_job('failed')['retry_count'] == 0
     assert credits.balance(ledger, 'user')['available'] == 2
     assert credits.balance(ledger, 'user')['frozen'] == 0
+    # Retrying the newly generated step still uses the original source.
+    repeated = next(j for j in ledger.get_jobs('task') if j['step'] == 'custom_retry')
+    assert prepare(ledger, 'task', repeated['id'], repeated['prompt'], 'retry-again-key', tmp_path)
+    asyncio.run(run())
+    assert len(calls) == 2
+    assert calls[1]['input_path'] == source
+    assert calls[1]['prompt'] == 'fix edge'
+    assert calls[1]['reference_paths'] == [source]

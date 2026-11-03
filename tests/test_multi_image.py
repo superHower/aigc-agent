@@ -143,7 +143,7 @@ def test_prompt_group_independent_outputs_and_snapshot(tmp_path):
     import json
     group['templates'][0]['content'] = '已修改'
     assert json.loads(store.get_task('group_task')['edit_rule'])['prompt_group']['templates'][0]['content'] == '换成白色背景'
-    for update in [{'source_ids': ['src_1', 'src_2']}, {'aspect_ratios': ['1:1']}, {'ocr_enabled': True}, {'prompt_group_id': None}]:
+    for update in [{'source_ids': ['src_1', 'src_2']}, {'ocr_enabled': True}, {'prompt_group_id': None}]:
         with pytest.raises(ValueError):
             plan_multi_image(payload.model_copy(update=update), sources, {}, tmp_path, group)
 
@@ -170,6 +170,78 @@ class ConcurrentEditor:
             return path, {}
         finally:
             self.active -= 1
+
+
+@pytest.mark.parametrize('count', [1, 50])
+def test_free_creation_independent_outputs(tmp_path, count):
+    sources = make_sources(tmp_path, 1)
+    payload = MultiImageRequest(source_ids=['src_1'], mode='free', prompt='自由设计', output_count=count)
+    ids, jobs, chains, rule = plan_multi_image(payload, sources, {}, tmp_path)
+    assert len(jobs) == count
+    assert len({job['id'] for job in jobs}) == count
+    assert len({item['filename'] for item in rule['outputs'].values()}) == count
+    assert rule['mode'] == 'free' and rule['output_count'] == count
+    assert all(item['variant'] for item in rule['outputs'].values())
+    assert all(job['input_path'] == sources['src_1']['path'] for job in jobs)
+    assert len({job['prompt'] for job in jobs}) == 1
+    store = TaskStore(tmp_path / 'free.db')
+    store.create_batch('free_task', ids, rule, jobs)
+    editor = ConcurrentEditor(tmp_path)
+    manager = TaskManager(store, editor, tmp_path, 2, 10, 0, max_concurrency=3)
+
+    async def run():
+        await manager.create_batch('free_task', chains, rule)
+        await manager.running_tasks['free_task']
+
+    asyncio.run(run())
+    assert store.get_task('free_task')['status'] == 'completed'
+    assert len(editor.calls) == count
+    assert all(call['input_path'] == Path(sources['src_1']['path']) for call in editor.calls)
+
+
+@pytest.mark.parametrize('update', [
+    {'output_count': 0}, {'output_count': 51}, {'output_count': 1.5},
+    {'output_count': True}, {'output_count': '2'}, {'output_count': None},
+    {'source_ids': ['src_1', 'src_2']}, {'prompt': '  '},
+    {'ocr_enabled': True},
+    {'reference_file_id': 'src_2'}, {'prompt_group_id': 'group'},
+    {'per_source_overrides': {'src_1': {}}}, {'generation_kind': 'video'},
+    {'mode': 'shared', 'output_count': 2},
+])
+def test_free_creation_rejects_invalid_requests(update):
+    with pytest.raises(ValueError):
+        MultiImageRequest(**{'source_ids': ['src_1'], 'mode': 'free', 'prompt': '自由设计', **update})
+
+
+@pytest.mark.parametrize('mode', ['free', 'prompt_group'])
+def test_creation_settings_apply_to_every_output(tmp_path, mode):
+    sources = make_sources(tmp_path, 1)
+    group = {'templates': [{'id': 'a', 'name': '白底', 'content': '白色背景'}, {'id': 'b', 'name': '室内', 'content': '室内背景'}]}
+    payload = MultiImageRequest(source_ids=['src_1'], mode=mode, prompt='保留主体完整',
+        prompt_group_id='group' if mode == 'prompt_group' else None,
+        output_count=2 if mode == 'free' else 1,
+        aspect_ratios=['original', '9:16', '4:3'], preserve_natural_proportions=True)
+    _, jobs, _, rule = plan_multi_image(payload, sources, {}, tmp_path, group)
+    assert len(jobs) == 6
+    assert len({item['filename'] for item in rule['outputs'].values()}) == 6
+    assert {(item['width'], item['height']) for item in rule['outputs'].values()} == {(40, 20), (900, 1600), (1200, 900)}
+    assert all(job['prompt'].count('保留主体完整') == 1 for job in jobs)
+    assert all('禁止拉伸' in job['prompt'] for job in jobs)
+    assert all(job['input_path'] == sources['src_1']['path'] for job in jobs)
+    if mode == 'prompt_group':
+        assert all('白色背景' in job['prompt'] for job in jobs[:3])
+        assert all('室内背景' in job['prompt'] for job in jobs[3:])
+
+
+@pytest.mark.parametrize('with_image', [False, True])
+def test_free_creation_total_is_count_times_ratios_without_total_cap(tmp_path, with_image):
+    sources = make_sources(tmp_path, 1) if with_image else {}
+    ratios = ['original', '1:1', '3:4', '16:9', '9:16', '4:3']
+    payload = MultiImageRequest(source_ids=list(sources), mode='free', prompt='自由设计', output_count=50, aspect_ratios=ratios)
+    _, jobs, _, rule = plan_multi_image(payload, sources, {}, tmp_path)
+    assert len(jobs) == 300
+    assert len(rule['outputs']) == 300
+    assert len({item['filename'] for item in rule['outputs'].values()}) == 300
 
 
 def test_multiple_tasks_global_limit_failure_isolation_and_retry(tmp_path):
@@ -285,7 +357,7 @@ def test_api_without_ocr_and_zip_order(tmp_path, monkeypatch):
         async def create_batch(self, task_id, chains, rule):
             for chain in chains.values():
                 for job in chain:
-                    store.update_job(job["id"], status="done", output_path=job["input_path"])
+                    store.update_job(job["id"], status="done", output_path=job["input_path"] or sources['src_1']['path'])
             store.finalize_task(task_id)
 
     monkeypatch.setattr(app.state, "store", store, raising=False)
@@ -340,3 +412,91 @@ def test_api_without_ocr_and_zip_order(tmp_path, monkeypatch):
     listed = {task["id"]: task["mode"] for task in client.get("/api/tasks").json()["items"]}
     assert listed[detail["id"]] == "shared"
     assert listed[reference_detail["id"]] == "reference"
+
+    free_payload = {'source_ids': ['src_1'], 'mode': 'free', 'prompt': '自由设计', 'output_count': 50}
+    preview = client.post('/api/generate/preview', json=free_payload)
+    assert preview.status_code == 200
+    assert preview.json()['images'] == 50
+    response = client.post('/api/generate/multi-image', json=free_payload)
+    assert response.status_code == 200
+    assert response.json()['total_jobs'] == 50
+    free_id = response.json()['task_id']
+    free_detail = client.get(f'/api/task/{free_id}').json()
+    assert free_detail['mode'] == 'free'
+    assert len(free_detail['jobs']) == 50
+    with ZipFile(io.BytesIO(client.get(f'/api/task/{free_id}/download').content)) as archive:
+        assert archive.namelist() == [f'图1-自由创作-{index:02d}.png' for index in range(1, 51)]
+    for update in [{'output_count': 51}, {'source_ids': ['src_1', 'src_2']}, {'prompt': ' '}]:
+        for endpoint in ['/api/generate/preview', '/api/generate/multi-image']:
+            assert client.post(endpoint, json={**free_payload, **update}).status_code == 422
+    multi_ratio_payload = {**free_payload, 'output_count': 2, 'aspect_ratios': ['9:16', '4:3']}
+    assert client.post('/api/generate/preview', json=multi_ratio_payload).json()['images'] == 4
+    response = client.post('/api/generate/multi-image', json=multi_ratio_payload)
+    assert response.status_code == 200
+    assert response.json()['total_jobs'] == 4
+    rerun_task_id = response.json()['task_id']
+    original_job = client.get(f'/api/task/{rerun_task_id}').json()['jobs'][0]
+    rerun_url = f"/api/task/{rerun_task_id}/jobs/{original_job['id']}/rerun"
+    rerun_headers = {'Idempotency-Key': 'edited-step-retry'}
+    rerun = client.post(rerun_url, json={'prompt': '重新设计背景'}, headers=rerun_headers)
+    assert rerun.status_code == 200
+    assert client.post(rerun_url, json={'prompt': '重新设计背景'}, headers=rerun_headers).status_code == 200
+    retried_jobs = client.get(f'/api/task/{rerun_task_id}').json()['jobs']
+    assert len(retried_jobs) == 5
+    assert retried_jobs[-1]['prompt'] == '重新设计背景'
+    assert store.get_job(retried_jobs[-1]['id'])['input_path'] == sources['src_1']['path']
+    assert retried_jobs[-1]['output_filename'] != original_job['output_filename']
+    text_payload = {'mode': 'free', 'prompt': '山水画', 'output_count': 2, 'aspect_ratios': ['1:1', '9:16']}
+    assert client.post('/api/generate/preview', json=text_payload).json()['images'] == 4
+    response = client.post('/api/generate/multi-image', json=text_payload)
+    assert response.status_code == 200, response.text
+    text_task = response.json()['task_id']
+    text_jobs = client.get(f'/api/task/{text_task}').json()['jobs']
+    assert len(text_jobs) == 4
+    assert all(job['source_id'] == '' for job in text_jobs)
+    response = client.post(f"/api/task/{text_task}/jobs/{text_jobs[0]['id']}/rerun", json={'prompt': '新的山水画'}, headers={'Idempotency-Key': 'text-rerun'})
+    assert response.status_code == 200, response.text
+    newest = store.get_jobs(text_task)[-1]
+    assert newest['input_path'] == ''
+    assert newest['prompt'] == '新的山水画'
+    assert client.get(f'/api/task/{text_task}/download').status_code == 200
+
+
+def test_text_to_image_execution_uses_generation_api(tmp_path):
+    import base64
+    from backend.services.image_editor import ImageEditor
+    buffer = io.BytesIO()
+    Image.new('RGB', (16, 16), 'green').save(buffer, 'PNG')
+    calls = []
+
+    async def generate(**kwargs):
+        calls.append(kwargs)
+        return SimpleNamespace(data=[SimpleNamespace(b64_json=base64.b64encode(buffer.getvalue()).decode())])
+
+    editor = ImageEditor(SimpleNamespace(images=SimpleNamespace(generate=generate)),
+        SimpleNamespace(resolved_model=lambda _: 'image-model'), tmp_path / 'snapshots', tmp_path / 'output')
+    payload = MultiImageRequest(mode='free', prompt='山水画', output_count=2, aspect_ratios=['original', '9:16'])
+    ids, jobs, chains, rule = plan_multi_image(payload, {}, {}, tmp_path)
+    assert ids == [] and len(jobs) == 4
+    store = TaskStore(tmp_path / 'text.db')
+    store.create_batch('text', ids, rule, jobs)
+    manager = TaskManager(store, editor, tmp_path, 2, 10, 0)
+
+    async def run():
+        await manager.create_batch('text', chains, rule)
+        await manager.running_tasks['text']
+
+    asyncio.run(run())
+    assert store.get_task('text')['status'] == 'completed'
+    assert len(calls) == 4
+    assert all('image' not in call and 'mask' not in call for call in calls)
+    assert {call['size'] for call in calls} == {'1024x1024', '1024x1536'}
+    for job in store.get_jobs('text'):
+        assert job['input_path'] == ''
+        assert Path(job['output_path']).is_file()
+
+
+@pytest.mark.parametrize('mode', ['shared', 'reference', 'prompt_group'])
+def test_other_modes_still_require_source_image(mode):
+    with pytest.raises(ValueError):
+        MultiImageRequest(mode=mode, prompt='test')

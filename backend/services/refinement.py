@@ -1,4 +1,4 @@
-"""Append an isolated refinement to an existing task, retaining previous outputs."""
+"""Retry a completed image step from its original source, retaining outputs."""
 import json
 from pathlib import Path
 from uuid import uuid4
@@ -19,28 +19,42 @@ def prepare(store, task_id, job_id, prompt, key, data_dir):
         if credits.previous(db, task['owner_id'], 'refine', key, digest):
             return False
         if task['status'] not in ('completed', 'partial_failed', 'failed', 'cancelled'):
-            raise HTTPException(409, '请等待当前任务结束后再优化')
+            raise HTTPException(409, '请等待当前任务结束后再重试')
         original = db.execute("SELECT * FROM jobs WHERE id=? AND task_id=? AND status='done'", (job_id, task_id)).fetchone()
-        if not original or not original['output_path'] or not Path(original['output_path']).is_file():
-            raise HTTPException(409, '只能优化已完成且结果文件存在的图片')
+        if not original:
+            raise HTTPException(409, '只能重试已完成的图片步骤')
         rule = json.loads(task['edit_rule'])
         if not rule.get('multi_image'):
-            raise HTTPException(409, '此历史任务暂不支持进一步优化')
-        ident = 'refine_' + uuid4().hex
-        with Image.open(original['output_path']) as image:
-            width, height = image.size
+            raise HTTPException(409, '此历史任务暂不支持编辑提示词后重试')
+        source = db.execute('SELECT path FROM files WHERE id=?', (original['source_id'],)).fetchone()
+        text_to_image = rule.get('text_to_image', False)
+        if not text_to_image and (not source or not Path(source['path']).is_file()):
+            raise HTTPException(409, '原待处理图不存在，无法重试')
+        ident = 'rerun_' + uuid4().hex
+        width, height = 1024, 1024
+        if not text_to_image:
+            with Image.open(source['path']) as image:
+                width, height = image.size
         mask = data_dir / 'masks' / (ident + '.png')
-        create_mask(width, height, (0, 0, width, height), mask)
+        if text_to_image:
+            mask = ''
+        elif original['mask_path'] and Path(original['mask_path']).is_file():
+            mask = Path(original['mask_path'])
+        else:
+            create_mask(width, height, (0, 0, width, height), mask)
         output = dict(rule.get('outputs', {}).get(job_id, {}))
-        output.update(variant=True, refinement=True, parent_job_id=job_id,
-                      filename=f"{Path(output.get('filename', job_id)).stem}-优化-{ident[-6:]}.png", width=width, height=height)
+        output.pop('refinement', None)
+        output.update(variant=True, source_retry=True, parent_job_id=job_id,
+                      filename=f"{Path(output.get('filename', job_id)).stem}-重试-{ident[-6:]}.png")
+        output.setdefault('width', width)
+        output.setdefault('height', height)
         rule.setdefault('outputs', {})[ident] = output
         rule['execution_job_ids'] = [ident]
         now = utc_now()
         sequence = db.execute('SELECT COALESCE(MAX(sequence),0)+1 FROM jobs WHERE task_id=?', (task_id,)).fetchone()[0]
         db.execute('''INSERT INTO jobs (id,task_id,source_id,step,status,prompt,mask_path,input_path,output_path,sequence,created_at,updated_at)
-            VALUES (?,?,?,'custom_refine','pending',?,?,?,'',?,?,?)''',
-            (ident, task_id, original['source_id'], prompt, str(mask), original['output_path'], sequence, now, now))
+            VALUES (?,?,?,'custom_retry','pending',?,?,?,'',?,?,?)''',
+            (ident, task_id, original['source_id'], prompt, str(mask), '' if text_to_image else source['path'], sequence, now, now))
         if task['billable']:
             credits.reserve(db, task['owner_id'], [ident])
         db.execute("UPDATE tasks SET status='queued',error=NULL,auto_retry_count=0,edit_rule=?,updated_at=? WHERE id=?", (json.dumps(rule), now, task_id))
