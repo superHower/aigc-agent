@@ -74,6 +74,21 @@ def processing_limit(db, user_id):
     return plan['max_processing_count'] if plan else 50
 
 
+def risk_settings(db, user_id):
+    sub = current(db, user_id)
+    plan_id = sub['plan_id'] if sub else 'ordinary'
+    row = db.execute('SELECT risk_daily_limit,risk_concurrency,risk_retry_limit FROM membership_plans WHERE id=?', (plan_id,)).fetchone()
+    return dict(row) if row else {'risk_daily_limit': 0, 'risk_concurrency': 0, 'risk_retry_limit': 3}
+
+
+def account_plan(db, user_id):
+    sub = current(db, user_id)
+    plan = json.loads(sub['snapshot']) if sub else dict(db.execute("SELECT * FROM membership_plans WHERE id='ordinary'").fetchone())
+    return {'plan_id': plan['id'], 'plan_name': plan['name'], 'cost_per_image': plan['cost'],
+            'max_processing_count': processing_limit(db, user_id),
+            'daily_limit': risk_settings(db, user_id)['risk_daily_limit']}
+
+
 def check_processing_limit(db, user_id, payload):
     if payload.mode not in ('shared', 'reference', 'free'):
         return
@@ -84,12 +99,12 @@ def check_processing_limit(db, user_id, payload):
 
 
 def check_daily(db, user_id, amount):
-    setting = db.execute("SELECT value FROM system_settings WHERE key='risk_daily_limit'").fetchone()
-    if setting and int(setting['value']) > 0:
+    limit = risk_settings(db, user_id)['risk_daily_limit']
+    if limit > 0:
         day = utc_now()[:10]
         consumed = db.execute("SELECT COALESCE(SUM(-frozen_delta),0) FROM credit_entries WHERE user_id=? AND event='settle' AND created_at LIKE ?", (user_id, day + '%')).fetchone()[0]
         frozen = db.execute('SELECT COALESCE(SUM(frozen),0) FROM credit_lots WHERE user_id=?', (user_id,)).fetchone()[0]
-        if consumed + frozen + amount > int(setting['value']):
+        if consumed + frozen + amount > limit:
             raise HTTPException(409, '已达到今日风控消耗上限，请稍后再试')
 
 

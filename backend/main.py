@@ -661,7 +661,11 @@ def task_view(request: Request, task_id: str) -> TaskView:
             "total_jobs": len(source_jobs),
             "completed_jobs": sum(job.status == "done" for job in source_jobs),
         })
+    from backend.services.subscriptions import risk_settings
+    with current.store.transaction() as db:
+        retry_limit = risk_settings(db, task['owner_id'])['risk_retry_limit']
     return TaskView(
+        auto_retry_limit=retry_limit,
         media_type=rule.get('generation_kind', 'image'),
         mode=rule.get("mode") if rule.get("mode") in {"shared", "reference", "prompt_group", "free"} else (
             ("reference" if reference_paths else "shared") if rule.get("multi_image") else None

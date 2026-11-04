@@ -48,7 +48,7 @@ export function Tasks() {
               <div><dt>状态</dt><dd><Tag color={colors[task.status]}>{task.status}</Tag></dd></div>
               <div className="task-history-progress"><dt>进度</dt><dd>{task.completed_jobs}/{task.total_jobs}</dd></div>
               <div className="task-history-updated"><dt>更新时间</dt><dd>{task.updated_at ? <time dateTime={task.updated_at}>{new Date(task.updated_at).toLocaleString()}</time> : '—'}</dd></div>
-              <div className="task-history-cost"><dt>预计费用</dt><dd>¥{(task.estimated_cost ?? 0).toFixed(2)}</dd></div>
+              {/* <div className="task-history-cost"><dt>预计费用</dt><dd>¥{(task.estimated_cost ?? 0).toFixed(2)}</dd></div> */}
             </dl>
           </div>
         </article>

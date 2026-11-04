@@ -5,14 +5,14 @@ import { Brand } from './Brand'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { api } from '../api/client'
 import { useAuth } from './AuthProvider'
-import { CreditBreakdown, type CreditLot } from './CreditBreakdown'
+import type { CreditLot } from './CreditBreakdown'
 
 const management = [
   { key: '/admin', label: '经营总览' }, { key: '/admin/users', label: '用户管理' },
-  { key: '/admin/packages', label: '套餐与客服设置' }, { key: '/channels', label: '渠道管理' },
+  { key: '/admin/packages', label: '套餐设置' }, { key: '/channels', label: '渠道管理' },
   { key: '/admin/attempts', label: '调用明细' }, { key: '/admin/audit', label: '操作审计' },
 ]
-type Account = { available: number; frozen: number; abnormal_frozen: number; active: boolean; expires_at: string | null; concurrency: number; lots: CreditLot[] }
+type Account = { available: number; frozen: number; abnormal_frozen: number; active: boolean; expires_at: string | null; concurrency: number; lots: CreditLot[]; plan_name: string; max_processing_count: number; cost_per_image: number; daily_limit: number }
 
 export function AppHeader() {
   const { user } = useAuth()
@@ -54,16 +54,24 @@ export function AppHeader() {
   ]
   const selected = (key: string) => key === '/' ? location.pathname === '/' : location.pathname === key || location.pathname.startsWith(key + '/')
   const currentManagement = management.find(item => item.key === location.pathname)
+  const generalAvailable = account?.lots.filter(lot => !lot.expires_at).reduce((sum, lot) => sum + lot.available, 0)
+  const giftedAvailable = account?.lots.filter(lot => lot.source === 'membership').reduce((sum, lot) => sum + lot.available, 0)
   const details = <div className="account-popover">
-    <Space><UserOutlined /><Typography.Text strong>{user?.username}</Typography.Text><Tag color={isAdmin ? 'purple' : account?.active ? 'blue' : 'default'}>{isAdmin ? '超级管理员' : account?.active ? '会员' : '普通用户'}</Tag></Space>
+    <Space><UserOutlined /><Typography.Text strong>{user?.username}</Typography.Text><Tag color={isAdmin ? 'purple' : account?.active ? 'blue' : 'default'}>{isAdmin ? '超级管理员' : account?.plan_name ?? '加载中'}</Tag></Space>
     {isAdmin && channelAlerts.length > 0 && <div style={{ marginTop: 12 }}>{channelAlerts.map(alert => <Typography.Paragraph key={alert.id} type="danger">{alert.error}</Typography.Paragraph>)}<Button danger onClick={() => navigate('/channels')}>查看异常渠道</Button></div>}
     {isAdmin ? <><p>生图不限积分使用，无需购买套餐。</p><Typography.Text type="secondary">管理用户、充值、渠道和平台数据。</Typography.Text></> : <>
       {unavailable && <p>账户信息暂时无法更新，请稍后重试。</p>}
       <p>可用积分：{account?.available ?? '—'}</p>
-      <CreditBreakdown lots={account?.lots} loading={!account} />
+      <Space direction="vertical" size={8}>
+        <Space size={8}><Tag color="success" style={{ margin: 0 }}>永不过期</Tag><Typography.Text>通用可用积分</Typography.Text><Typography.Text strong>{generalAvailable ?? '—'}</Typography.Text></Space>
+        <Space size={8}><Tag color="warning" style={{ margin: 0 }}>会员到期作废</Tag><Typography.Text>会员赠送可用积分</Typography.Text><Typography.Text strong>{giftedAvailable ?? '—'}</Typography.Text></Space>
+      </Space>
       {!!account?.abnormal_frozen && <><p>任务已结束，仍有 {account.abnormal_frozen} 积分冻结，请联系客服核查。</p><Button type="link" onClick={() => navigate('/tasks')}>查看任务进度</Button></>}
       <p>会员到期：{account?.expires_at ? new Date(account.expires_at).toLocaleString() : '未开通'}</p>
-      <p>跨任务并发：{account?.concurrency ?? '—'} 张</p>
+      <p>最大处理数：{account?.max_processing_count ?? '—'}</p>
+      <p>每张消耗：{account?.cost_per_image ?? '—'} 积分</p>
+      <p>日消耗积分上限：{account?.daily_limit === 0 ? '不限' : account?.daily_limit ?? '—'}</p>
+      <p>单账号并发上限：{account?.concurrency === 0 ? '不限' : `${account?.concurrency ?? '—'} 张`}</p>
       <Button type="link" onClick={() => navigate('/account/recharge')}>充值中心</Button>
     </>}
     <div className="account-popover-footer"><Button block onClick={async () => { await api.post('/auth/logout'); window.location.assign('/login') }}>退出登录</Button></div>

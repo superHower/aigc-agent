@@ -23,7 +23,7 @@ def ledger(tmp_path, request):
         # Keep the original ledger unit scenarios in single-credit units.
         # v7 production pricing (20/16/12/8) is covered by test_v7.py.
         db.execute("UPDATE membership_plans SET cost=1 WHERE id='ordinary'")
-        db.execute("DELETE FROM system_settings WHERE key='risk_concurrency'")
+        db.execute("UPDATE membership_plans SET risk_concurrency=1 WHERE id='ordinary'")
         db.execute('INSERT INTO users (id,username,password_hash,role,created_at) VALUES (?,?,?,?,?)', ('user', 'user', 'unused', 'user', utc_now()))
         credits.grant(db, 'user', 3, 'trial', 'initial', (datetime.now(timezone.utc)+timedelta(days=7)).isoformat())
     return store

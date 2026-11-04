@@ -13,32 +13,11 @@ from backend.routes.orders import save_asset, insert_asset
 router = APIRouter(tags=['recharge'])
 
 
-class RiskInput(BaseModel):
-    daily_limit: int = Field(ge=0, le=100000000)
-    concurrency: int = Field(ge=0, le=100)
-    retry_limit: int = Field(ge=0, le=100)
-
-
-@router.get('/api/admin/risk-settings')
-def risk_settings(request: Request):
-    require_admin(request)
-    with request.app.state.store.transaction() as db:
-        return {name: int(db.execute('SELECT value FROM system_settings WHERE key=?', ('risk_'+name,)).fetchone()['value']) for name in ('daily_limit', 'concurrency', 'retry_limit')}
-
-
-@router.put('/api/admin/risk-settings')
-def save_risk(payload: RiskInput, request: Request):
-    actor = require_admin(request)
-    with request.app.state.store.transaction() as db:
-        credits.begin(db)
-        for name, value in payload.model_dump().items():
-            db.execute('INSERT INTO system_settings (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', ('risk_'+name, str(value)))
-        db.execute('INSERT INTO audit_logs VALUES (?,?,?,?,?,?,?)', (uuid4().hex, actor['id'], 'risk_settings_save', 'risk', '调整防滥用风控', payload.model_dump_json(), utc_now()))
-    return {'ok': True}
-
-
-def plans(db):
-    return [dict(r) for r in db.execute("SELECT id,name,cost,price_cents,credits,duration_days,newcomer_only,max_processing_count FROM membership_plans ORDER BY cost DESC")]
+def plans(db, admin=False):
+    fields = 'id,name,cost,price_cents,credits,duration_days,newcomer_only,max_processing_count'
+    if admin:
+        fields += ',risk_daily_limit,risk_concurrency,risk_retry_limit'
+    return [dict(r) for r in db.execute(f'SELECT {fields} FROM membership_plans ORDER BY cost DESC')]
 
 
 @router.get('/api/recharge')
@@ -73,7 +52,7 @@ def reserve_newcomer(request: Request, plan_id: str | None = None):
 def admin_plans(request: Request):
     require_admin(request)
     with request.app.state.store.transaction() as db:
-        return {'items': plans(db)}
+        return {'items': plans(db, admin=True)}
 
 
 class PlanInput(BaseModel):
@@ -85,6 +64,9 @@ class PlanInput(BaseModel):
     duration_days: int = Field(default=0, strict=True, ge=0, le=3650)
     newcomer_only: bool = False
     max_processing_count: int = Field(default=50, strict=True, ge=1, le=50)
+    risk_daily_limit: int = Field(default=100000, strict=True, ge=0, le=100000000)
+    risk_concurrency: int = Field(default=3, strict=True, ge=0, le=100)
+    risk_retry_limit: int = Field(default=2, strict=True, ge=0, le=100)
     image_limit: int = Field(default=0, strict=True, ge=0, le=0)
     total_limit: int = Field(default=0, strict=True, ge=0, le=0)
     risk_limit: int = Field(default=0, strict=True, ge=0, le=0)

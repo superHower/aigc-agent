@@ -305,7 +305,7 @@ export function Dashboard() {
             style={{ marginBottom: 18 }}
           />
         )}
-        {!isAdmin && <Card style={{ marginBottom: 18 }}><Space size="large" wrap><Statistic title="可用积分" value={usage?.summary.current_available ?? 0} /><Statistic title="本期消耗积分" value={usage?.summary.consumed ?? 0} /><Typography.Text>{usage?.membership.active ? '会员' : '普通用户'} · 并发 {usage?.membership.concurrency ?? 1} · {usage?.membership.expires_at ? `到期 ${new Date(usage.membership.expires_at).toLocaleString()}` : '未开通会员'}</Typography.Text></Space></Card>}
+        {!isAdmin && <Card style={{ marginBottom: 18 }}><Space size="large" wrap><Statistic title="可用积分" value={usage?.summary.current_available ?? 0} /><Statistic title="本期消耗积分" value={usage?.summary.consumed ?? 0} /><Typography.Text>{usage?.membership.active ? '会员' : '普通用户'} · 并发 {usage?.membership.concurrency === 0 ? '不限' : usage?.membership.concurrency ?? 1} · {usage?.membership.expires_at ? `到期 ${new Date(usage.membership.expires_at).toLocaleString()}` : '未开通会员'}</Typography.Text></Space></Card>}
         {loading && !data ? (
           <Card className="panel-card">
             <Skeleton active paragraph={{ rows: 8 }} />

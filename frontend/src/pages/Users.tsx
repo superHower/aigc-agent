@@ -5,7 +5,7 @@ import { AppHeader } from '../components/AppHeader'
 import { financialKey } from './Orders'
 import { useAuth } from '../components/AuthProvider'
 
-type User = { id: string; username: string; email: string | null; role: string; disabled: number; membership_expires_at: string | null; available: number; frozen: number }
+type User = { id: string; username: string; email: string | null; role: string; disabled: number; membership_expires_at: string | null; available: number; frozen: number; plan_name: string; total_credits: number; general_available: number; gifted_available: number; created_at: string }
 type Action = 'credit' | 'membership' | 'email' | 'status' | 'password'
 const titles = { credit: '充值积分', membership: '设置会员', email: '绑定邮箱', status: '更改用户状态', password: '重置密码' }
 export function Users() {
@@ -39,8 +39,13 @@ export function Users() {
     } catch (e) { setError(promptError(e)) } finally { setBusy(false) }
   }
   return <div className="app-shell"><AppHeader /><main className="workspace-content"><Card title="用户管理" extra={<Input.Search placeholder="按完整邮箱查找" allowClear onSearch={value => { setQuery(value.trim()); setPage(1) }} />}>
-    {error && <Alert type="error" message={error} />}<Table rowKey="id" dataSource={items} scroll={{ x: 1200 }} pagination={{ current: page, pageSize: 30, total, onChange: setPage }} columns={[
+    {error && <Alert type="error" message={error} />}<Table rowKey="id" dataSource={items} scroll={{ x: 1900 }} pagination={{ current: page, pageSize: 30, total, onChange: setPage }} columns={[
       { title: '用户', dataIndex: 'username' }, { title: '邮箱', dataIndex: 'email' }, { title: '角色', dataIndex: 'role' }, { title: '状态', dataIndex: 'disabled', render: (v: number) => <Tag>{v ? '已禁用' : '启用'}</Tag> },
+      { title: '会员套餐', render: (_: unknown, row: User) => <Tag>{row.role === 'admin' ? '超级管理员' : row.plan_name}</Tag> },
+      { title: '总积分', dataIndex: 'total_credits' },
+      { title: '通用可用积分', dataIndex: 'general_available' },
+      { title: '赠送可用积分', dataIndex: 'gifted_available' },
+      { title: '注册日期', dataIndex: 'created_at', render: (v: string) => new Date(v).toLocaleString() },
       { title: '会员剩余', dataIndex: 'membership_expires_at', render: (v: string | null) => v && new Date(v).getTime() > Date.now() ? `${Math.ceil((new Date(v).getTime() - Date.now()) / 86400000)} 天（${new Date(v).toLocaleString()} 到期）` : '普通用户' },
       { title: '可用积分', dataIndex: 'available' }, { title: '冻结', dataIndex: 'frozen' }, { title: '操作', render: (_, row: User) => <Space wrap><Button onClick={() => open(row, 'credit')}>充值积分</Button><Button onClick={() => open(row, 'membership')}>设置会员</Button><Button onClick={() => open(row, 'email')}>绑定邮箱</Button>{row.role !== 'admin' && <><Button onClick={() => open(row, 'status')}>{row.disabled ? '启用' : '禁用'}</Button><Button onClick={() => open(row, 'password')}>重置密码</Button></>}</Space> },
     ]} /></Card><Modal title={`${selected?.email ?? selected?.username ?? ''} · ${titles[action]}`} open={!!selected} onCancel={() => setSelected(undefined)} onOk={() => void save()} confirmLoading={busy}><Form form={form} layout="vertical">

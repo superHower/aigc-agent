@@ -170,11 +170,12 @@ def retry(store, user_id, task_id, job_id, key):
         selected = [j for j in jobs if j['status'] in ('failed', 'cancelled') and (not job_id or j['id'] == job_id)]
         if not selected:
             raise HTTPException(409, '没有可重试的失败或取消图片')
-        risk = db.execute("SELECT value FROM system_settings WHERE key='risk_retry_limit'").fetchone()
-        if risk and int(risk['value']) > 0:
+        from backend.services.subscriptions import risk_settings
+        retry_limit = risk_settings(db, user_id)['risk_retry_limit']
+        if retry_limit > 0:
             for job in selected:
                 rounds = db.execute('SELECT COALESCE(MAX(round),0) FROM credit_reservations WHERE job_id=?', (job['id'],)).fetchone()[0]
-                if rounds > int(risk['value']):
+                if rounds > retry_limit:
                     raise HTTPException(409, '已达到失败重试风控上限')
         # Normal users only use the multi-image path with no paid OCR edits.
         if not task['billable']:

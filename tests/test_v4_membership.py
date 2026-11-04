@@ -29,7 +29,7 @@ def test_concurrent_renewal_and_idempotency(ledger):
         list(pool.map(renew, [(7, 'week'), (30, 'month'), (7, 'week')]))
     result = membership.status(ledger, 'user')
     assert datetime.fromisoformat(result['expires_at']) == initial + timedelta(days=37)
-    assert result['active'] and result['concurrency'] == 3
+    assert result['active'] and result['concurrency'] == 1
     with pytest.raises(HTTPException) as error:
         renew((8, 'week'))
     assert error.value.status_code == 409
@@ -68,10 +68,13 @@ def test_admission_joint_capacity_fairness_and_expiry(ledger):
         await asyncio.sleep(.1)
         assert started == ['first']
         with ledger.transaction() as db:
-            db.execute('UPDATE users SET membership_expires_at=?', ((datetime.now(timezone.utc)+timedelta(days=1)).isoformat(),))
+            from backend.services import subscriptions
+            credits.begin(db)
+            subscriptions.assign(db, 'user', 'weekly')
         await asyncio.sleep(.1)
         assert started == ['first', 'second']
         with ledger.transaction() as db:
+            db.execute('UPDATE subscriptions SET expires_at=?', ((datetime.now(timezone.utc)-timedelta(seconds=1)).isoformat(),))
             db.execute('UPDATE users SET membership_expires_at=?', ((datetime.now(timezone.utc)-timedelta(seconds=1)).isoformat(),))
         third = asyncio.create_task(work('third', 'user', free))
         await asyncio.sleep(.1)

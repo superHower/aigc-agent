@@ -352,6 +352,14 @@ def migrate(store):
         if 17 not in applied:
             db.execute('ALTER TABLE membership_plans ADD COLUMN max_processing_count INTEGER NOT NULL DEFAULT 50 CHECK(max_processing_count BETWEEN 1 AND 50)')
             stamp(db, 17)
+        if 18 not in applied:
+            for name, default, maximum in (('daily_limit', 100000, 100000000), ('concurrency', 3, 100), ('retry_limit', 2, 100)):
+                db.execute(f'ALTER TABLE membership_plans ADD COLUMN risk_{name} INTEGER NOT NULL DEFAULT {default} CHECK(risk_{name} BETWEEN 0 AND {maximum})')
+                setting = db.execute('SELECT value FROM system_settings WHERE key=?', ('risk_'+name,)).fetchone()
+                if setting:
+                    db.execute(f'UPDATE membership_plans SET risk_{name}=?', (int(setting['value']),))
+                db.execute('DELETE FROM system_settings WHERE key=?', ('risk_'+name,))
+            stamp(db, 18)
 
 
 def stamp(db, version):

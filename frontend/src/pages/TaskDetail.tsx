@@ -25,7 +25,7 @@ export function TaskDetail() {
   return <div className="app-shell"><AppHeader /><main className="workspace-content"><Space direction="vertical" size="large" className="page-stack">
     <Card title="任务详情" extra={<Space><Link to="/tasks"><Button>任务历史</Button></Link><Link to="/workspace"><Button>工作台</Button></Link></Space>}>
       <Space wrap><Typography.Text code>{current.id}</Typography.Text><Tag color={colors[current.status]}>{current.status}</Tag><Typography.Text>{current.completed_jobs}/{current.total_jobs} 已完成</Typography.Text><Button danger disabled={!active} onClick={() => void cancel()}>取消任务</Button><Button onClick={() => void retry()} disabled={active}>重试失败步骤</Button></Space>
-      <Typography.Text>自动重试 {current.auto_retry_count ?? 0} / {current.auto_retry_limit ?? 3} 轮 · 已扣 {current.credit_summary?.settled ?? 0} 积分</Typography.Text><Progress percent={Math.round(current.progress * 100)} status={current.status === 'failed' ? 'exception' : current.status === 'completed' ? 'success' : 'active'} />
+      <Typography.Text>自动重试 {current.auto_retry_count ?? 0} / {current.auto_retry_limit === 0 ? '不限' : current.auto_retry_limit ?? 3} 轮 · 已扣 {current.credit_summary?.settled ?? 0} 积分</Typography.Text><Progress percent={Math.round(current.progress * 100)} status={current.status === 'failed' ? 'exception' : current.status === 'completed' ? 'success' : 'active'} />
       {error && <Alert type="error" message={error} />}
       <FrozenCreditsNotice amount={current.credit_summary?.frozen ?? 0} abnormal={!active} taskId={current.id} />
     </Card>

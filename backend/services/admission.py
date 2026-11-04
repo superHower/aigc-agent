@@ -3,7 +3,7 @@ import asyncio
 from collections import Counter
 from contextlib import asynccontextmanager
 
-from backend.services.membership import status
+from backend.services.subscriptions import risk_settings
 
 
 class Admission:
@@ -31,8 +31,8 @@ class Admission:
                         continue
                     if capacity.locked():
                         continue
-                    configured = self.store_setting('risk_concurrency') if owner else None
-                    limit = (configured or None) if configured is not None else (status(self.store, owner, self.ordinary, self.member)['concurrency'] if owner else None)
+                    with self.store.transaction() as db:
+                        limit = risk_settings(db, owner)['risk_concurrency'] if owner else None
                     if owner and limit and self.running[owner] >= limit:
                         continue
                     eligible.append(candidate)
@@ -58,8 +58,3 @@ class Admission:
                     self.running[user_id] -= 1
                     if not self.running[user_id]:
                         del self.running[user_id]
-
-    def store_setting(self, key):
-        with self.store.transaction() as db:
-            row = db.execute('SELECT value FROM system_settings WHERE key=?', (key,)).fetchone()
-        return int(row['value']) if row else None

@@ -23,7 +23,16 @@ def users(request: Request, limit: int = 50, offset: int = 0, email: str = ''):
             credits.expire(db, row['user_id'])
         where = ' WHERE u.email=?' if email else ''
         params = (email.strip().lower(),) if email else ()
-        return {'items': [dict(r) for r in db.execute('SELECT u.id,u.username,u.email,u.role,u.disabled,u.membership_expires_at,u.created_at,COALESCE(c.available,0) AS available,COALESCE(c.frozen,0) AS frozen FROM users u LEFT JOIN credit_accounts c ON c.user_id=u.id'+where+' ORDER BY u.created_at DESC,u.id LIMIT ? OFFSET ?', (*params, limit, offset))], 'total': db.execute('SELECT COUNT(*) FROM users u'+where, params).fetchone()[0]}
+        items = [dict(r) for r in db.execute('SELECT u.id,u.username,u.email,u.role,u.disabled,u.membership_expires_at,u.created_at,COALESCE(c.available,0) AS available,COALESCE(c.frozen,0) AS frozen FROM users u LEFT JOIN credit_accounts c ON c.user_id=u.id'+where+' ORDER BY u.created_at DESC,u.id LIMIT ? OFFSET ?', (*params, limit, offset))]
+        from backend.services.subscriptions import account_plan
+        for item in items:
+            item.update(account_plan(db, item['id']))
+            item['total_credits'] = item['available'] + item['frozen']
+            breakdown = db.execute('''SELECT COALESCE(SUM(CASE WHEN source='membership' THEN available ELSE 0 END),0) AS gifted_available,
+                COALESCE(SUM(CASE WHEN source<>'membership' THEN available ELSE 0 END),0) AS general_available
+                FROM credit_lots WHERE user_id=?''', (item['id'],)).fetchone()
+            item.update(dict(breakdown))
+        return {'items': items, 'total': db.execute('SELECT COUNT(*) FROM users u'+where, params).fetchone()[0]}
 
 
 class EmailBinding(BaseModel):

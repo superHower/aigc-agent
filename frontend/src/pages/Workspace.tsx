@@ -47,11 +47,11 @@ import { BrandProgress } from '../components/Brand'
 
 const ratioOptions = [
   { label: '原比例', value: 'original' },
-  { label: '1:1', value: '1:1' },
-  { label: '3:4', value: '3:4' },
-  { label: '16:9', value: '16:9' },
-  { label: '9:16', value: '9:16' },
-  { label: '4:3', value: '4:3' },
+  { label: '方形（1:1）', value: '1:1' },
+  { label: '标准竖屏（3:4）', value: '3:4' },
+  { label: '标准横屏（4:3）', value: '4:3' },
+  { label: '竖屏（9:16）', value: '9:16' },
+  { label: '横屏（16:9）', value: '16:9' },
 ]
 const terminalStatuses = ['completed', 'partial_failed', 'failed', 'cancelled']
 const naturalProportionsInstruction = '必须保持主体、文字和其他内容的自然比例，禁止拉伸、挤压或变形。'
@@ -390,7 +390,7 @@ export function Workspace() {
                 <>
                 <Typography.Text strong>输出比例（每种比例生成一张，独立处理）</Typography.Text>
                 <Checkbox.Group
-                  options={ratioOptions.map(option => mode === 'free' && !files.length && option.value === 'original' ? { ...option, label: '默认（1:1）' } : option)}
+                  options={ratioOptions}
                   value={ratios}
                   onChange={(values) => setRatios(values.map(String))}
                 />
@@ -411,10 +411,6 @@ export function Workspace() {
                   <Typography.Text>适配画布并保留完整主体</Typography.Text>
                 </Space>
                 </>
-                <Alert
-                  type="info"
-                  message={isAdmin ? `预计生成 ${imageCount} 张图片${ocrSteps ? `，另有 ${ocrSteps} 个文字编辑步骤` : ''}；成本请在经营总览按调用记录查看。` : `预计生成 ${imageCount} 张，需要 ${imageCount * costPerImage} 积分；可用 ${available ?? '加载中'}。`}
-                />
               </Space>
             </Card>
             {isAdmin && ocrEnabled && mode === 'shared' && (
@@ -463,6 +459,9 @@ export function Workspace() {
                 >
                   {mode === 'prompt_group' ? '提交批量生图任务' : '提交批量任务'}
                 </Button>
+                <Typography.Text type="secondary" aria-live="polite">
+                  预计生成 {imageCount} 张图片{isAdmin ? (ocrSteps ? `，另有 ${ocrSteps} 个文字编辑步骤` : '') : `，需要 ${imageCount * costPerImage} 积分`}
+                </Typography.Text>
                 {isAdmin && mode === 'prompt_group' && <Button loading={submitting} disabled={!files.length || !imageCount || uploading || analyzing || submitting || groupsLoading || library.loading || !!groupError || !!library.error || groupTemplates.some(template => !template) || !videoResolution || !videoRatio || !videoMode} onClick={() => void generate('video')}>提交批量生视频</Button>}
                 <Link to="/tasks">查看所有并行任务</Link>
               </Space>
@@ -474,7 +473,7 @@ export function Workspace() {
                 extra={<Link to={`/tasks/${taskId}`}>任务详情</Link>}
               >
                 <Typography.Text>
-                  自动重试 {task?.auto_retry_count ?? 0} / {task?.auto_retry_limit ?? 3} 轮
+                  自动重试 {task?.auto_retry_count ?? 0} / {task?.auto_retry_limit === 0 ? '不限' : task?.auto_retry_limit ?? 3} 轮
                 </Typography.Text>
                 <Progress
                   percent={Math.round((task?.progress ?? 0) * 100)}

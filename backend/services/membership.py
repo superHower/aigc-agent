@@ -34,7 +34,9 @@ def renew(db, user_id, days, key):
 def status(store, user_id, ordinary=1, member=3):
     with store.transaction() as db:
         row = db.execute('SELECT membership_expires_at FROM users WHERE id=?', (user_id,)).fetchone()
-        risk = db.execute("SELECT value FROM system_settings WHERE key='risk_concurrency'").fetchone()
+        from backend.services.subscriptions import risk_settings, account_plan
+        concurrency = risk_settings(db, user_id)['risk_concurrency']
+        plan = account_plan(db, user_id)
     expires = row['membership_expires_at'] if row else None
     is_member = active(expires)
-    return {'active': is_member, 'expires_at': expires, 'concurrency': int(risk['value']) if risk and int(risk['value']) else (member if is_member else ordinary)}
+    return {'active': is_member, 'expires_at': expires, 'concurrency': concurrency, **plan}
