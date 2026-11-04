@@ -43,12 +43,11 @@ export function Tasks() {
               </div>
           </Link>
           <div className="task-history-footer">
+            <Typography.Paragraph className="task-history-prompt" ellipsis={{ rows: 2 }} title={task.user_prompt || undefined}>{task.user_prompt || '暂无用户提示词记录'}</Typography.Paragraph>
             <dl className="task-history-meta">
-              <div><dt>模式</dt><dd><Tag>{task.media_type === 'video' ? '\u89c6\u9891 / ' : ''}{task.mode === 'free' ? '自由创作模式' : task.mode === 'reference' ? '参考图组合模式' : task.mode === 'shared' ? '多图共用提示词模式' : task.mode === 'prompt_group' ? '一图多提示词模式' : '其他模式'}</Tag></dd></div>
               <div><dt>状态</dt><dd><Tag color={colors[task.status]}>{task.status}</Tag></dd></div>
               <div className="task-history-progress"><dt>进度</dt><dd>{task.completed_jobs}/{task.total_jobs}</dd></div>
               <div className="task-history-updated"><dt>更新时间</dt><dd>{task.updated_at ? <time dateTime={task.updated_at}>{new Date(task.updated_at).toLocaleString()}</time> : '—'}</dd></div>
-              {/* <div className="task-history-cost"><dt>预计费用</dt><dd>¥{(task.estimated_cost ?? 0).toFixed(2)}</dd></div> */}
             </dl>
           </div>
         </article>

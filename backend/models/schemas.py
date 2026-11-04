@@ -160,14 +160,15 @@ class BatchRequest(BaseModel):
 
 class MultiImageRequest(BaseModel):
     model_config = {"extra": "forbid"}
-    source_ids: list[str] = Field(default_factory=list, max_length=50)
+    source_ids: list[str] = Field(default_factory=list)
     mode: Literal["shared", "reference", "prompt_group", "free"] = "shared"
-    output_count: int = Field(default=1, ge=1, le=50, strict=True)
+    output_count: int = Field(default=1, ge=1, strict=True)
     prompt_group_id: str | None = None
     prompt: str = Field(default="", max_length=32000)
     aspect_ratios: list[Literal["original", "1:1", "3:4", "16:9", "9:16", "4:3"]] = Field(default_factory=lambda: ["original"], min_length=1, max_length=6)
     preserve_natural_proportions: bool = False
     reference_file_id: str | None = None
+    reference_file_ids: list[str] = Field(default_factory=list, max_length=5)
     reference_component: str = Field(default="", max_length=1000)
     ocr_enabled: bool = False
     per_source_overrides: dict[str, SourceOverrides] = Field(default_factory=dict)
@@ -177,6 +178,22 @@ class MultiImageRequest(BaseModel):
     video_aspect_ratio: Literal['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'] = '16:9'
     video_mode: Literal['first_last_frame', 'omni_reference'] = 'omni_reference'
     video_duration: int = Field(default=5, ge=4, le=15, strict=True)
+
+    @property
+    def reference_ids(self) -> list[str]:
+        return self.reference_file_ids or ([self.reference_file_id] if self.reference_file_id else [])
+
+    @model_validator(mode='after')
+    def validate_references(self):
+        if self.reference_file_id and self.reference_file_ids and self.reference_file_ids != [self.reference_file_id]:
+            raise ValueError('请勿同时提交不同的单图和多图参考参数')
+        if len(set(self.reference_ids)) != len(self.reference_ids):
+            raise ValueError('参考图片不能重复')
+        if set(self.reference_ids) & set(self.source_ids):
+            raise ValueError('参考图片不能同时作为待处理图片')
+        if self.reference_file_ids and self.mode not in ('reference', 'free'):
+            raise ValueError('当前模式不支持参考图')
+        return self
 
     @model_validator(mode='after')
     def validate_free_creation(self):
@@ -259,6 +276,7 @@ class RefineRequest(BaseModel):
 
 
 class JobView(BaseModel):
+    user_prompt: str = ""
     media_type: Literal['image', 'video'] = 'image'
     source_filename: str | None = None
     prompt: str = ""
@@ -283,6 +301,7 @@ class JobView(BaseModel):
 
 
 class TaskView(BaseModel):
+    user_prompt: str = ""
     media_type: Literal['image', 'video'] = 'image'
     mode: Literal["shared", "reference", "prompt_group", "free"] | None = None
     credit_summary: dict[str, int] = Field(default_factory=dict)

@@ -35,12 +35,12 @@ def test_fifty_images_four_ratios_sorted_and_unique(tmp_path):
     assert len({options["filename"] for options in rule["outputs"].values()}) == 200
     assert rule["outputs"][jobs[0]["id"]]["filename"] == "图1-原比例.png"
     assert rule["outputs"][jobs[4]["id"]]["filename"] == "图2-原比例.png"
-    assert all("禁止拉伸" not in job["prompt"] for job in jobs)
+    assert all(("禁止拉伸" in job["prompt"]) == (job["target_id"] != "original") for job in jobs)
 
 
 @pytest.mark.parametrize("mode", ["shared", "reference"])
 @pytest.mark.parametrize("enabled", [False, True])
-def test_natural_proportions_instruction_is_optional(tmp_path, mode, enabled):
+def test_natural_proportions_instruction_follows_ratio(tmp_path, mode, enabled):
     sources = make_sources(tmp_path, 2)
     instructions = "按要求重新设计产品布局"
     payload = MultiImageRequest(
@@ -53,8 +53,8 @@ def test_natural_proportions_instruction_is_optional(tmp_path, mode, enabled):
     for job in jobs:
         assert instructions in job["prompt"]
         assert "输出画布比例为" in job["prompt"]
-        assert (suffix in job["prompt"]) is enabled
-        assert job["prompt"].count(suffix) == int(enabled)
+        assert (suffix in job["prompt"]) == (job["target_id"] != "original")
+        assert job["prompt"].count(suffix) == int(job["target_id"] != "original")
 
 
 def test_reference_mode_and_validation(tmp_path):
@@ -99,6 +99,42 @@ def test_reference_requires_instructions(tmp_path):
     )
     with pytest.raises(ValueError, match="请填写编辑要求"):
         plan_multi_image(payload, sources, {}, tmp_path)
+
+
+@pytest.mark.parametrize('count', [1, 2, 3, 4, 5])
+def test_multiple_references_order_and_user_prompt(tmp_path, count):
+    sources = make_sources(tmp_path, 6)
+    references = [f'src_{index}' for index in range(count, 0, -1)]
+    payload = MultiImageRequest(source_ids=['src_6'], mode='reference',
+        reference_file_ids=references, prompt='  换背景\n保留文字  ', aspect_ratios=['original', '1:1'])
+    _, jobs, _, rule = plan_multi_image(payload, sources, {}, tmp_path)
+    assert rule['reference_paths'] == [sources[ref]['path'] for ref in references]
+    assert rule['user_prompt'] == payload.prompt
+    numbers = '一二三四五六'
+    for job in jobs:
+        if count == 1:
+            assert '第二张输入图是参考图。' in job['prompt']
+        else:
+            for index in range(count):
+                assert f'第{numbers[index + 1]}张输入图是参考图{numbers[index]}' in job['prompt']
+
+
+@pytest.mark.parametrize('references', [['a'] * 2, ['a', 'b', 'c', 'd', 'e', 'f'], ['source']])
+def test_invalid_multiple_references(references):
+    with pytest.raises(ValueError):
+        MultiImageRequest(source_ids=['source'], mode='reference', reference_file_ids=references, prompt='编辑')
+
+
+def test_free_creation_with_five_references(tmp_path):
+    sources = make_sources(tmp_path, 5)
+    payload = MultiImageRequest(mode='free', reference_file_ids=list(sources), prompt='组合创作', output_count=2)
+    ids, jobs, _, rule = plan_multi_image(payload, sources, {}, tmp_path)
+    assert ids == ['src_1']
+    assert len(jobs) == 2
+    assert all(job['input_path'] == sources['src_1']['path'] for job in jobs)
+    assert rule['reference_paths'] == [sources[ref]['path'] for ref in list(sources)[1:]]
+    assert rule['display_reference_paths'] == [source['path'] for source in sources.values()]
+    assert rule['user_prompt'] == payload.prompt
 
 
 def test_fit_output_does_not_stretch(tmp_path):
@@ -172,7 +208,7 @@ class ConcurrentEditor:
             self.active -= 1
 
 
-@pytest.mark.parametrize('count', [1, 50])
+@pytest.mark.parametrize('count', [1, 50, 75])
 def test_free_creation_independent_outputs(tmp_path, count):
     sources = make_sources(tmp_path, 1)
     payload = MultiImageRequest(source_ids=['src_1'], mode='free', prompt='自由设计', output_count=count)
@@ -200,7 +236,7 @@ def test_free_creation_independent_outputs(tmp_path, count):
 
 
 @pytest.mark.parametrize('update', [
-    {'output_count': 0}, {'output_count': 51}, {'output_count': 1.5},
+    {'output_count': 0}, {'output_count': 1.5},
     {'output_count': True}, {'output_count': '2'}, {'output_count': None},
     {'source_ids': ['src_1', 'src_2']}, {'prompt': '  '},
     {'ocr_enabled': True},
@@ -226,7 +262,7 @@ def test_creation_settings_apply_to_every_output(tmp_path, mode):
     assert len({item['filename'] for item in rule['outputs'].values()}) == 6
     assert {(item['width'], item['height']) for item in rule['outputs'].values()} == {(40, 20), (900, 1600), (1200, 900)}
     assert all(job['prompt'].count('保留主体完整') == 1 for job in jobs)
-    assert all('禁止拉伸' in job['prompt'] for job in jobs)
+    assert all(('禁止拉伸' in job['prompt']) == (rule['outputs'][job['id']]['height'] != 20) for job in jobs)
     assert all(job['input_path'] == sources['src_1']['path'] for job in jobs)
     if mode == 'prompt_group':
         assert all('白色背景' in job['prompt'] for job in jobs[:3])
@@ -375,6 +411,8 @@ def test_api_without_ocr_and_zip_order(tmp_path, monkeypatch):
     detail = client.get(f"/api/task/{task_id}").json()
     assert detail["max_concurrency"] == 10
     assert detail["mode"] == "shared"
+    assert detail['user_prompt'] == '统一背景'
+    assert all(job['user_prompt'] == '统一背景' for job in detail['jobs'])
     assert detail["jobs"][0]["output_filename"] == "图1-原比例.png"
     assert detail["jobs"][0]["source_filename"] == "图1.png"
     assert all(job["reference_urls"] == [] for job in detail["jobs"])
@@ -413,6 +451,18 @@ def test_api_without_ocr_and_zip_order(tmp_path, monkeypatch):
     assert listed[detail["id"]] == "shared"
     assert listed[reference_detail["id"]] == "reference"
 
+    multi_payload = {'source_ids': ['src_3'], 'mode': 'reference',
+        'reference_file_ids': ['src_2', 'src_1'], 'prompt': '组合背景', 'aspect_ratios': ['original', '1:1']}
+    assert client.post('/api/generate/preview', json=multi_payload).json()['images'] == 2
+    response = client.post('/api/generate/multi-image', json=multi_payload)
+    assert response.status_code == 200, response.text
+    multi_detail = client.get(f"/api/task/{response.json()['task_id']}").json()
+    assert multi_detail['user_prompt'] == '组合背景'
+    assert all(job['user_prompt'] == '组合背景' for job in multi_detail['jobs'])
+    assert all(job['reference_urls'] == ['/api/files/src_2', '/api/files/src_1'] for job in multi_detail['jobs'])
+    history = client.get('/api/tasks').json()['items']
+    assert next(task for task in history if task['id'] == multi_detail['id'])['user_prompt'] == '组合背景'
+
     free_payload = {'source_ids': ['src_1'], 'mode': 'free', 'prompt': '自由设计', 'output_count': 50}
     preview = client.post('/api/generate/preview', json=free_payload)
     assert preview.status_code == 200
@@ -426,7 +476,7 @@ def test_api_without_ocr_and_zip_order(tmp_path, monkeypatch):
     assert len(free_detail['jobs']) == 50
     with ZipFile(io.BytesIO(client.get(f'/api/task/{free_id}/download').content)) as archive:
         assert archive.namelist() == [f'图1-自由创作-{index:02d}.png' for index in range(1, 51)]
-    for update in [{'output_count': 51}, {'source_ids': ['src_1', 'src_2']}, {'prompt': ' '}]:
+    for update in [{'source_ids': ['src_1', 'src_2']}, {'prompt': ' '}]:
         for endpoint in ['/api/generate/preview', '/api/generate/multi-image']:
             assert client.post(endpoint, json={**free_payload, **update}).status_code == 422
     multi_ratio_payload = {**free_payload, 'output_count': 2, 'aspect_ratios': ['9:16', '4:3']}

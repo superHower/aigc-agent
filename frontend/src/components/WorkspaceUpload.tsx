@@ -7,10 +7,11 @@ export function WorkspaceUpload({ title, files, limit, uploadProps, onRemove, on
   title: string; files: UploadedFile[]; limit: number; uploadProps: UploadProps;
   onRemove: (id: string) => void; onSelect?: (id: string) => void; selectedId?: string;
 }) {
-  return <Card title={title} className="panel-card workspace-upload" extra={`${files.length} / ${limit}`}>
+  const unlimited = limit === Number.MAX_SAFE_INTEGER
+  return <Card title={title} className="panel-card workspace-upload" extra={unlimited ? `${files.length} 张` : `${files.length} / ${limit}`}>
     <Upload.Dragger {...uploadProps} aria-label={`${title}上传区`}>
       <p className="ant-upload-drag-icon"><InboxOutlined /></p>
-      <p className="ant-upload-text">{limit === 1 && files.length ? '点击或拖入图片以替换' : `拖入或选择图片，最多 ${limit} 张`}</p>
+      <p className="ant-upload-text">{limit === 1 && files.length ? '点击或拖入图片以替换' : unlimited ? '拖入或选择图片' : `拖入或选择图片，最多 ${limit} 张`}</p>
       <p className="ant-upload-hint">PNG、JPG、WebP{limit > 1 ? ' · 按文件名自然排序' : ''}</p>
     </Upload.Dragger>
     <div className={limit === 1 ? 'workspace-single-image' : 'workspace-upload-grid'}>

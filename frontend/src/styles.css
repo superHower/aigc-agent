@@ -418,9 +418,9 @@ body {
 }
 .task-history-meta {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: auto auto minmax(0, 1fr);
   align-items: center;
-  gap: 10px 16px;
+  gap: 8px;
   margin: 0;
 }
 .task-history-meta dt {
@@ -464,7 +464,12 @@ body {
 }
 .task-history-updated {
   min-width: 0;
+  text-align: right;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
+.task-history-prompt { height: 44px; line-height: 22px; overflow-wrap: anywhere; white-space: pre-wrap; }
 .task-history-pagination {
   justify-content: flex-end;
   margin-top: 24px;

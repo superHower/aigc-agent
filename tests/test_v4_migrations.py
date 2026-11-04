@@ -32,7 +32,7 @@ def test_upgrade_old_database_and_one_time_admin(tmp_path):
     TaskStore(path)
     assert validate(store)['ok']
     with store.transaction() as db:
-        assert [r[0] for r in db.execute('SELECT version FROM schema_migrations ORDER BY version')] == list(range(1, 19))
+        assert [r[0] for r in db.execute('SELECT version FROM schema_migrations ORDER BY version')] == list(range(1, 20))
         assert all(r[0] == 50 for r in db.execute('SELECT max_processing_count FROM membership_plans'))
         assert db.execute('SELECT owner_id FROM analyses').fetchone()[0] == owner
         encoded = db.execute('SELECT password_hash FROM users').fetchone()[0]
@@ -41,6 +41,30 @@ def test_upgrade_old_database_and_one_time_admin(tmp_path):
     with pytest.raises(ValueError, match='已初始化'):
         bootstrap_admin(store, 'other', 'test-password-456')
     assert not validate(store, tmp_path)['ok']
+
+
+def test_upgrade_plan_limits_to_global_settings(tmp_path):
+    path = tmp_path / 'limits.db'
+    store = TaskStore(path)
+    with store.transaction() as db:
+        # Recreate the previous schema and configured data to exercise an upgrade.
+        schema = db.execute("SELECT sql FROM sqlite_master WHERE name='membership_plans'").fetchone()[0]
+        schema = schema.replace('"membership_plans"', 'membership_plans_old', 1)
+        schema = schema.replace('CHECK(max_processing_count>=1)', 'CHECK(max_processing_count BETWEEN 1 AND 50)')
+        db.execute(schema)
+        db.execute('INSERT INTO membership_plans_old SELECT * FROM membership_plans')
+        db.execute('DROP TABLE membership_plans')
+        db.execute('ALTER TABLE membership_plans_old RENAME TO membership_plans')
+        db.execute("UPDATE membership_plans SET risk_daily_limit=1234,risk_concurrency=7,risk_retry_limit=0 WHERE id='ordinary'")
+        db.execute("DELETE FROM system_settings WHERE key LIKE 'risk_%'")
+        db.execute('DELETE FROM schema_migrations WHERE version=19')
+    upgraded = TaskStore(path)
+    TaskStore(path)  # Migration can safely run again.
+    with upgraded.transaction() as db:
+        from backend.services.subscriptions import risk_settings
+        assert risk_settings(db) == {'risk_daily_limit': 1234, 'risk_concurrency': 7, 'risk_retry_limit': 0}
+        db.execute("UPDATE membership_plans SET max_processing_count=10000 WHERE id='weekly'")
+        assert db.execute("SELECT name FROM membership_plans WHERE id='weekly'").fetchone()[0] == '周卡'
 
 
 def test_transaction_rolls_back_and_bootstrap_refuses_active_tasks(tmp_path):
@@ -167,7 +191,7 @@ def test_postgres_migration_import_transactions_and_existing_queries(postgres_st
             db.execute("INSERT INTO system_settings VALUES ('rollback','value')")
             raise RuntimeError()
     with postgres_store.transaction() as db:
-        assert db.execute('SELECT * FROM system_settings').fetchone() is None
+        assert db.execute("SELECT * FROM system_settings WHERE key='rollback'").fetchone() is None
         db.execute("UPDATE users SET username='changed'")
     with pytest.raises(ValueError, match='校验失败'):
         import_sqlite(source, postgres_store)

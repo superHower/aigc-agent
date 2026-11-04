@@ -4,12 +4,13 @@ services:
       context: .
       dockerfile: backend/Dockerfile
     platform: linux/amd64
+    restart: unless-stopped
     env_file:
       - .env
     environment:
       DATA_DIR: /app/backend/media
       DATABASE_PATH: /app/backend/data/tasks.db
-      FRONTEND_ORIGINS: http://localhost:8080
+      FRONTEND_ORIGINS: ${FRONTEND_ORIGINS:-http://localhost:8080}
     volumes:
       - backend-media:/app/backend/media
       - backend-data:/app/backend/data
@@ -17,13 +18,14 @@ services:
       - "8000"
 
   frontend:
+    restart: unless-stopped
     build:
       context: .
       dockerfile: frontend/Dockerfile
     depends_on:
       - backend
     ports:
-      - "8080:80"
+      - "${HTTP_BIND:-0.0.0.0}:${HTTP_PORT:-8080}:80"
 
 volumes:
   backend-media:

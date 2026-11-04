@@ -176,10 +176,9 @@ def test_period_rollover_and_switch_preserve_general_credits(setup, monkeypatch)
 
 def test_daily_risk_and_refund_quote(setup):
     store, admin, user, ident = setup
-    plan = next(p for p in admin.get('/api/admin/membership-plans').json()['items'] if p['id'] == 'weekly')
-    settings = {k: v for k, v in plan.items() if k != 'id'} | {'risk_daily_limit': 16, 'risk_concurrency': 2, 'risk_retry_limit': 1}
-    assert user.put('/api/admin/membership-plans/weekly', json=settings).status_code == 403
-    assert admin.put('/api/admin/membership-plans/weekly', json=settings).status_code == 200
+    settings = {'risk_daily_limit': 16, 'risk_concurrency': 2, 'risk_retry_limit': 1}
+    assert user.put('/api/admin/risk-settings', json=settings).status_code == 403
+    assert admin.put('/api/admin/risk-settings', json=settings).status_code == 200
     with store.transaction() as db:
         credits.begin(db)
         subscriptions.assign(db, 'user', 'weekly')
@@ -206,7 +205,11 @@ def test_plan_processing_limit_configuration_and_enforcement(setup):
     assert user.put('/api/admin/membership-plans/ordinary', json=payload).status_code == 403
     assert admin.put('/api/admin/membership-plans/ordinary', json=payload).status_code == 200
     assert user.get('/api/recharge').json()['current_plan']['max_processing_count'] == 2
-    for invalid in [0, 51, 1.5, True, '3']:
+    for count in [51, 500, 10000]:
+        assert admin.put('/api/admin/membership-plans/ordinary', json={**payload, 'max_processing_count': count}).status_code == 200
+        assert user.get('/api/recharge').json()['current_plan']['max_processing_count'] == count
+    assert admin.put('/api/admin/membership-plans/ordinary', json=payload).status_code == 200
+    for invalid in [0, -1, 1.5, True, '3']:
         assert admin.put('/api/admin/membership-plans/ordinary', json={**payload, 'max_processing_count': invalid}).status_code == 422
     for mode in ['shared', 'reference', 'free']:
         request = {'mode': mode, 'source_ids': ['a', 'b', 'c'] if mode != 'free' else ['a'], 'prompt': 'test'}
@@ -231,32 +234,33 @@ def test_plan_processing_limit_configuration_and_enforcement(setup):
             subscriptions.check_processing_limit(db, ident, valid)
 
 
-def test_risk_settings_are_per_plan_and_live(setup):
+def test_risk_settings_are_global_and_live(setup):
     store, admin, user, ident = setup
-    plans = admin.get('/api/admin/membership-plans').json()['items']
-    weekly = next(p for p in plans if p['id'] == 'weekly')
-    payload = {k: v for k, v in weekly.items() if k != 'id'} | {'risk_daily_limit': 16, 'risk_concurrency': 1, 'risk_retry_limit': 1}
-    assert admin.put('/api/admin/membership-plans/weekly', json=payload).status_code == 200
+    payload = {'risk_daily_limit': 16, 'risk_concurrency': 1, 'risk_retry_limit': 1}
+    assert admin.put('/api/admin/risk-settings', json=payload).status_code == 200
+    assert user.get('/api/admin/risk-settings').status_code == 403
+    assert user.put('/api/admin/risk-settings', json=payload).status_code == 403
     with store.transaction() as db:
         credits.begin(db)
         subscriptions.assign(db, ident, 'weekly')
         subscriptions.assign(db, 'user', 'monthly')
         assert subscriptions.risk_settings(db, ident)['risk_daily_limit'] == 16
-        assert subscriptions.risk_settings(db, 'user')['risk_daily_limit'] == 100000
+        assert subscriptions.risk_settings(db, 'user')['risk_daily_limit'] == 16
         with pytest.raises(HTTPException):
             subscriptions.check_daily(db, ident, 17)
-        subscriptions.check_daily(db, 'user', 17)
+        with pytest.raises(HTTPException):
+            subscriptions.check_daily(db, 'user', 17)
     assert user.get('/api/account/membership').json()['concurrency'] == 1
     for field in ['risk_daily_limit', 'risk_concurrency', 'risk_retry_limit']:
         assert field not in user.get('/api/recharge').json()['plans'][0]
-        assert admin.put('/api/admin/membership-plans/weekly', json={**payload, field: -1}).status_code == 422
+        assert admin.put('/api/admin/risk-settings', json={**payload, field: -1}).status_code == 422
     payload.update(risk_daily_limit=0, risk_concurrency=0, risk_retry_limit=0)
-    assert admin.put('/api/admin/membership-plans/weekly', json=payload).status_code == 200
+    assert admin.put('/api/admin/risk-settings', json=payload).status_code == 200
     with store.transaction() as db:
         subscriptions.check_daily(db, ident, 100001)
         assert subscriptions.risk_settings(db, ident)['risk_retry_limit'] == 0
     assert user.get('/api/account/membership').json()['concurrency'] == 0
-    assert admin.get('/api/admin/risk-settings').status_code == 404
+    assert admin.get('/api/admin/risk-settings').status_code == 200
 
 
 def test_plan_retry_limits_apply_to_automatic_and_manual_retries(setup):
@@ -264,8 +268,7 @@ def test_plan_retry_limits_apply_to_automatic_and_manual_retries(setup):
     with store.transaction() as db:
         credits.begin(db)
         subscriptions.assign(db, 'user', 'weekly')
-        db.execute("UPDATE membership_plans SET risk_retry_limit=1 WHERE id='weekly'")
-        db.execute("UPDATE membership_plans SET risk_retry_limit=4 WHERE id='ordinary'")
+        db.execute("UPDATE system_settings SET value='1' WHERE key='risk_retry_limit'")
     create(store, 'limited', 1)
     store.set_task_status('limited', 'running')
     store.update_job('limited_0', status='failed')
@@ -280,7 +283,7 @@ def test_plan_retry_limits_apply_to_automatic_and_manual_retries(setup):
     with pytest.raises(HTTPException, match='失败重试风控上限'):
         credits.retry(store, 'user', 'limited', None, 'manual-retry-2')
     with store.transaction() as db:
-        db.execute("UPDATE membership_plans SET risk_retry_limit=0 WHERE id='weekly'")
+        db.execute("UPDATE system_settings SET value='0' WHERE key='risk_retry_limit'")
     assert credits.retry(store, 'user', 'limited', None, 'manual-unlimited')
     store.set_task_status('limited', 'running')
     for _ in range(5):
@@ -294,7 +297,9 @@ def test_user_management_credit_breakdown_and_account_plan(setup):
         credits.begin(db)
         subscriptions.assign(db, ident, 'weekly')
         credits.grant(db, ident, 100, 'paid', 'management-paid')
-        db.execute("UPDATE membership_plans SET max_processing_count=7,risk_daily_limit=8000,risk_concurrency=2 WHERE id='weekly'")
+        db.execute("UPDATE membership_plans SET max_processing_count=7 WHERE id='weekly'")
+        db.execute("UPDATE system_settings SET value='8000' WHERE key='risk_daily_limit'")
+        db.execute("UPDATE system_settings SET value='2' WHERE key='risk_concurrency'")
     row = admin.get('/api/admin/users', params={'email': 'user@example.com'}).json()['items'][0]
     assert row['plan_name'] == '周卡'
     assert row['general_available'] == 600  # Registration bonus is permanent general credit.

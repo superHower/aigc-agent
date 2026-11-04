@@ -361,6 +361,26 @@ def migrate(store):
                 db.execute('DELETE FROM system_settings WHERE key=?', ('risk_'+name,))
             stamp(db, 18)
 
+        if 19 not in applied:
+            # Consolidate existing settings using the ordinary plan as the baseline.
+            row = db.execute("SELECT risk_daily_limit,risk_concurrency,risk_retry_limit FROM membership_plans WHERE id='ordinary'").fetchone()
+            for key in ('risk_daily_limit', 'risk_concurrency', 'risk_retry_limit'):
+                db.execute('INSERT INTO system_settings (key,value) VALUES (?,?) ON CONFLICT(key) DO NOTHING', (key, str(row[key])))
+            if db.postgres:
+                db.execute('ALTER TABLE membership_plans DROP CONSTRAINT membership_plans_max_processing_count_check')
+                db.execute('ALTER TABLE membership_plans ADD CHECK(max_processing_count>=1)')
+            else:
+                # SQLite requires rebuilding the table to replace a CHECK constraint.
+                schema = db.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='membership_plans'").fetchone()[0]
+                import re
+                schema = re.sub(r'CREATE TABLE "?membership_plans"?', 'CREATE TABLE membership_plans_new', schema, count=1)
+                schema = schema.replace('CHECK(max_processing_count BETWEEN 1 AND 50)', 'CHECK(max_processing_count>=1)')
+                db.execute(schema)
+                db.execute('INSERT INTO membership_plans_new SELECT * FROM membership_plans')
+                db.execute('DROP TABLE membership_plans')
+                db.execute('ALTER TABLE membership_plans_new RENAME TO membership_plans')
+            stamp(db, 19)
+
 
 def stamp(db, version):
     from backend.db.task_store import utc_now

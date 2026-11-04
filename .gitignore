@@ -15,3 +15,6 @@ media
 /frontend/node_modules/
 node_modules/
 frontend/dist/
+scripts/production.local.ps1
+.deploy.lock
+.releases/

@@ -74,11 +74,10 @@ def processing_limit(db, user_id):
     return plan['max_processing_count'] if plan else 50
 
 
-def risk_settings(db, user_id):
-    sub = current(db, user_id)
-    plan_id = sub['plan_id'] if sub else 'ordinary'
-    row = db.execute('SELECT risk_daily_limit,risk_concurrency,risk_retry_limit FROM membership_plans WHERE id=?', (plan_id,)).fetchone()
-    return dict(row) if row else {'risk_daily_limit': 0, 'risk_concurrency': 0, 'risk_retry_limit': 3}
+def risk_settings(db, user_id=None):
+    defaults = {'risk_daily_limit': 100000, 'risk_concurrency': 3, 'risk_retry_limit': 2}
+    rows = db.execute("SELECT key,value FROM system_settings WHERE key IN ('risk_daily_limit','risk_concurrency','risk_retry_limit')")
+    return defaults | {row['key']: int(row['value']) for row in rows}
 
 
 def account_plan(db, user_id):

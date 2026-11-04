@@ -15,8 +15,6 @@ router = APIRouter(tags=['recharge'])
 
 def plans(db, admin=False):
     fields = 'id,name,cost,price_cents,credits,duration_days,newcomer_only,max_processing_count'
-    if admin:
-        fields += ',risk_daily_limit,risk_concurrency,risk_retry_limit'
     return [dict(r) for r in db.execute(f'SELECT {fields} FROM membership_plans ORDER BY cost DESC')]
 
 
@@ -63,13 +61,37 @@ class PlanInput(BaseModel):
     credits: int = Field(strict=True, ge=0, le=10000000)
     duration_days: int = Field(default=0, strict=True, ge=0, le=3650)
     newcomer_only: bool = False
-    max_processing_count: int = Field(default=50, strict=True, ge=1, le=50)
-    risk_daily_limit: int = Field(default=100000, strict=True, ge=0, le=100000000)
-    risk_concurrency: int = Field(default=3, strict=True, ge=0, le=100)
-    risk_retry_limit: int = Field(default=2, strict=True, ge=0, le=100)
+    max_processing_count: int = Field(default=50, strict=True, ge=1)
     image_limit: int = Field(default=0, strict=True, ge=0, le=0)
     total_limit: int = Field(default=0, strict=True, ge=0, le=0)
     risk_limit: int = Field(default=0, strict=True, ge=0, le=0)
+
+
+class RiskSettingsInput(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    risk_daily_limit: int = Field(default=100000, strict=True, ge=0, le=100000000)
+    risk_concurrency: int = Field(default=3, strict=True, ge=0, le=100)
+    risk_retry_limit: int = Field(default=2, strict=True, ge=0, le=100)
+
+
+@router.get('/api/admin/risk-settings')
+def get_risk_settings(request: Request):
+    require_admin(request)
+    with request.app.state.store.transaction() as db:
+        return subscriptions.risk_settings(db)
+
+
+@router.put('/api/admin/risk-settings')
+def update_risk_settings(payload: RiskSettingsInput, request: Request):
+    actor = require_admin(request)
+    with request.app.state.store.transaction() as db:
+        credits.begin(db)
+        before = subscriptions.risk_settings(db)
+        values = payload.model_dump()
+        for key, value in values.items():
+            db.execute('INSERT INTO system_settings (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', (key, str(value)))
+        db.execute('INSERT INTO audit_logs VALUES (?,?,?,?,?,?,?)', (uuid4().hex, actor['id'], 'risk_settings_save', 'global', '全局风控设置', json.dumps({'before': before, 'after': values}), utc_now()))
+    return {'ok': True}
 
 
 def validate_plan(plan_id: str, payload: PlanInput):

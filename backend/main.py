@@ -461,8 +461,7 @@ async def generate_multi_image(payload: MultiImageRequest, request: Request):
     if user['role'] != 'admin' and payload.ocr_enabled:
         raise HTTPException(403, '文字生图编辑尚未开放；识别免费，未扣除积分')
     file_ids = list(payload.source_ids)
-    if payload.reference_file_id:
-        file_ids.append(payload.reference_file_id)
+    file_ids.extend(payload.reference_ids)
     sources = current.store.get_files(file_ids)
     if any(file_id not in sources for file_id in file_ids):
         raise HTTPException(status_code=404, detail="source or reference file not found")
@@ -495,7 +494,7 @@ async def generation_preview(payload: MultiImageRequest, request: Request):
         with state(request).store.transaction() as db:
             check_processing_limit(db, current_user(request)['id'], payload)
     prompt_group = resolve_generation_group(payload, request)
-    ids = payload.source_ids + ([payload.reference_file_id] if payload.reference_file_id else [])
+    ids = payload.source_ids + payload.reference_ids
     for file_id in ids:
         require_file(request, file_id, purposes={'source', 'output', 'composite'})
     count = (payload.output_count if payload.mode == 'free' else len(prompt_group['templates']) if prompt_group else len(payload.source_ids)) * (1 if payload.generation_kind == 'video' else len(payload.aspect_ratios))
@@ -611,7 +610,7 @@ def task_view(request: Request, task_id: str) -> TaskView:
     jobs = current.store.get_jobs(task_id)
     source_files = current.store.get_files(list({job["source_id"] for job in jobs}))
     rule = json.loads(task["edit_rule"])
-    reference_paths = rule.get("reference_paths", [])
+    reference_paths = rule.get("display_reference_paths", rule.get("reference_paths", []))
     reference_urls = []
     if reference_paths:
         with current.store.transaction() as db:
@@ -633,6 +632,7 @@ def task_view(request: Request, task_id: str) -> TaskView:
                 media_type=rule.get('generation_kind', 'image'),
                 source_filename=source_files[job["source_id"]]["original_name"] if job["source_id"] in source_files else None,
                 prompt=job["prompt"],
+                user_prompt=rule.get("user_prompt", ""),
                 reference_urls=[] if rule.get("outputs", {}).get(job["id"], {}).get("refinement") else reference_urls,
                 duration_seconds=durations.get(job['id']),
                 id=job["id"], task_id=job["task_id"], source_id=job["source_id"],
@@ -665,6 +665,7 @@ def task_view(request: Request, task_id: str) -> TaskView:
     with current.store.transaction() as db:
         retry_limit = risk_settings(db, task['owner_id'])['risk_retry_limit']
     return TaskView(
+        user_prompt=rule.get("user_prompt", ""),
         auto_retry_limit=retry_limit,
         media_type=rule.get('generation_kind', 'image'),
         mode=rule.get("mode") if rule.get("mode") in {"shared", "reference", "prompt_group", "free"} else (

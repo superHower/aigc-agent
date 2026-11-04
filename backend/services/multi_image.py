@@ -15,6 +15,15 @@ RATIO_LABELS = {"original": "原比例", "1:1": "1比1", "3:4": "3比4", "16:9":
 RATIO_SIZES = {"1:1": (1024, 1024), "3:4": (900, 1200), "16:9": (1600, 900), "9:16": (900, 1600), "4:3": (1200, 900)}
 
 
+def reference_input_description(count: int) -> str:
+    if count == 1:
+        return '第一张输入图是当前待处理图片，第二张输入图是参考图。'
+    numbers = '一二三四五六'
+    return '第一张输入图是当前待处理图片，' + '，'.join(
+        f'第{numbers[index + 1]}张输入图是参考图{numbers[index]}' for index in range(count)
+    ) + '。'
+
+
 def natural_key(name: str) -> list[tuple[int, object]]:
     return [(1, int(part)) if part.isdigit() else (0, part.casefold()) for part in re.split(r"(\d+)", name)]
 
@@ -51,17 +60,17 @@ def plan_multi_image(payload: MultiImageRequest, sources: dict, analyses: dict[s
             rule['outputs'][job_id] = {'variant': True, 'filename': f"{safe_stem(sources[source_id]['original_name'])}-{index:02d}-{safe_stem(template['name'])}.mp4"}
         return [source_id], jobs, {source_id: jobs}, rule
     if payload.mode == 'free':
-        if not payload.source_ids:
+        if not payload.source_ids and not payload.reference_ids:
             jobs = []
             rule = {'size': 'auto', 'quality': payload.quality, 'output_format': 'png', 'multi_image': True,
-                    'mode': 'free', 'text_to_image': True, 'output_count': payload.output_count, 'outputs': {}}
+                    'user_prompt': payload.prompt, 'mode': 'free', 'text_to_image': True, 'output_count': payload.output_count, 'outputs': {}}
             for index in range(1, payload.output_count + 1):
                 for ratio in payload.aspect_ratios:
                     width, height = (1024, 1024) if ratio == 'original' else RATIO_SIZES[ratio]
                     job_id = f'multi_{uuid4().hex}'
                     prompt = payload.prompt.strip() + f'\n输出画布比例为 {width}:{height}。'
-                    if payload.preserve_natural_proportions:
-                        prompt += '必须保持主体、文字和其他内容的自然比例，禁止拉伸、挤压或变形。'
+                    if ratio != "original":
+                        prompt += '必须保持主体、文字和其他内容的自然比例，禁止拉伸、挤压或变形。可调整布局、间距或扩展背景来适配画布，保留完整主体。'
                     jobs.append({'id': job_id, 'source_id': '', 'step': f'custom_free_{index}_{ratio}',
                                  'target_id': ratio, 'prompt': prompt, 'input_path': '', 'mask_path': ''})
                     label = '默认1比1' if ratio == 'original' else RATIO_LABELS[ratio]
@@ -69,13 +78,17 @@ def plan_multi_image(payload: MultiImageRequest, sources: dict, analyses: dict[s
                         'width': width, 'height': height,
                         'size': '1024x1024' if width == height else '1536x1024' if width > height else '1024x1536'}
             return [], jobs, {'': jobs}, rule
-        source_id = payload.source_ids[0]
-        single = payload.model_copy(update={'mode': 'shared', 'output_count': 1})
+        input_ids = payload.source_ids + payload.reference_ids
+        source_id = input_ids[0]
+        remaining = input_ids[1:]
+        single = payload.model_copy(update={'mode': 'reference' if remaining else 'shared', 'output_count': 1,
+            'source_ids': [source_id], 'reference_file_id': None, 'reference_file_ids': remaining})
         ids, variants, _, rule = plan_multi_image(single, sources, analyses, data_dir)
         variant_outputs = rule['outputs']
         rule['outputs'] = {}
         jobs = []
-        rule.update(mode='free', output_count=payload.output_count)
+        rule.update(mode='free', output_count=payload.output_count, user_prompt=payload.prompt)
+        rule['display_reference_paths'] = [sources[ref]['path'] for ref in payload.reference_ids]
         for index in range(1, payload.output_count + 1):
             for original in variants:
                 job_id = f'multi_{uuid4().hex}'
@@ -113,9 +126,9 @@ def plan_multi_image(payload: MultiImageRequest, sources: dict, analyses: dict[s
     if payload.mode == "shared" and not payload.prompt.strip():
         raise ValueError("请填写通用提示词")
     if payload.mode == "reference":
-        if not payload.reference_file_id or payload.reference_file_id not in sources:
+        if not payload.reference_ids or any(ref not in sources for ref in payload.reference_ids):
             raise ValueError("请选择有效的参考图片")
-        if payload.reference_file_id in payload.source_ids:
+        if set(payload.reference_ids) & set(payload.source_ids):
             raise ValueError("参考图片不能同时作为待处理图片")
         if payload.ocr_enabled:
             raise ValueError("参考图组合模式不启用 OCR")
@@ -123,7 +136,7 @@ def plan_multi_image(payload: MultiImageRequest, sources: dict, analyses: dict[s
             raise ValueError("请填写编辑要求")
     source_ids = sorted(payload.source_ids, key=lambda source_id: natural_key(sources[source_id]["original_name"]))
     rule = {"size": "auto", "quality": payload.quality, "output_format": "png", "multi_image": True, "mode": payload.mode,
-            "reference_paths": [sources[payload.reference_file_id]["path"]] if payload.mode == "reference" else [], "outputs": {}}
+            "reference_paths": [sources[ref]["path"] for ref in payload.reference_ids] if payload.mode == "reference" else [], "user_prompt": payload.prompt, "outputs": {}}
     jobs = []
     source_jobs = {}
     used_names = set()
@@ -161,12 +174,12 @@ def plan_multi_image(payload: MultiImageRequest, sources: dict, analyses: dict[s
                 # Keep supporting replacement-only requests from older clients.
                 instructions = prompt or f"请把第一张图的【{payload.reference_component.strip()}】替换为第二张图的对应内容，其他内容不变。"
                 prompt = (
-                    "第一张输入图是当前待处理图片，第二张输入图是参考图。"
-                    "用户未提及的部分默认尽量保留；用户明确要求修改的部分按用户要求执行。"
+                    reference_input_description(len(payload.reference_ids))
+                    + "用户未提及的部分默认尽量保留；用户明确要求修改的部分按用户要求执行。"
                     f"\n请根据以下用户要求编辑第一张图片：\n{instructions}"
                 )
             prompt += f"\n输出画布比例为 {width}:{height}。"
-            if payload.preserve_natural_proportions:
+            if ratio != "original":
                 prompt += "必须保持主体、文字和其他内容的自然比例，禁止拉伸、挤压或变形。可调整布局、间距或扩展背景来适配画布，保留完整主体。"
             job_id = f"multi_{uuid4().hex}"
             base = f"{safe_stem(source['original_name'])}-{RATIO_LABELS[ratio]}"
@@ -190,7 +203,7 @@ def validate_prompt_group_request(payload: MultiImageRequest):
         raise ValueError('一图多提示词模式请选择一张图片')
     if not payload.prompt_group_id:
         raise ValueError('请选择提示词组')
-    if payload.ocr_enabled or payload.reference_file_id or payload.per_source_overrides:
+    if payload.ocr_enabled or payload.reference_ids or payload.per_source_overrides:
         raise ValueError('一图多提示词模式不启用参考图或 OCR')
 
 
