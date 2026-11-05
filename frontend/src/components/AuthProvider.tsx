@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
-import { Navigate, Outlet } from 'react-router-dom'
+import { Navigate, Outlet, useLocation } from 'react-router-dom'
 import { Alert } from 'antd'
 import { BrandLoading } from './Brand'
 import { api } from '../api/client'
@@ -21,10 +21,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 }
 
 export function RequireAuth({ admin = false }: { admin?: boolean }) {
+  const location = useLocation()
   const { user, loading, error } = useAuth()
   if (loading) return <BrandLoading />
   if (error) return <Alert type="error" message="服务暂不可用，请刷新后重试" />
-  if (!user) return <Navigate to="/login" replace />
+  if (!user) return <Navigate to={`/login?next=${encodeURIComponent(location.pathname)}`} replace />
   if (admin && user.role !== 'admin') return <Navigate to="/" replace />
   return <Outlet />
 }

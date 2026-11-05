@@ -3,6 +3,7 @@ import { Brand } from '../components/Brand'
 import { Alert, Button, Card, Form, Input, Typography } from 'antd'
 import { api, promptError } from '../api/client'
 import { Link, useLocation } from 'react-router-dom'
+import { loginTarget } from '../services/guestDraft'
 
 export function Login() {
   const location = useLocation()
@@ -17,7 +18,7 @@ export function Login() {
       {error && <Alert type="error" message={error} style={{ marginBottom: 16 }} />}
       <Form layout="vertical" onFinish={async (values) => {
         setBusy(true); setError('')
-        try { await api.post('/auth/login', values); window.location.assign('/') }
+        try { await api.post('/auth/login', values); window.location.assign(loginTarget()) }
         catch (reason) { setError(promptError(reason)) }
         finally { setBusy(false) }
       }}>
@@ -25,7 +26,7 @@ export function Login() {
         <Form.Item name="password" label="密码" rules={[{ required: true }]}><Input.Password autoComplete="current-password" /></Form.Item>
         <Button block type="primary" htmlType="submit" loading={busy}>登录</Button>
       </Form>
-      <Typography.Paragraph style={{ marginTop: 16 }}><Link to="/register">注册账号</Link> · <Link to="/forgot-password">忘记密码</Link></Typography.Paragraph>
+      <Typography.Paragraph style={{ marginTop: 16 }}><Link to={`/register${location.search}`}>注册账号</Link> · <Link to={`/forgot-password${location.search}`}>忘记密码</Link> · <Link to="/">先逛逛</Link></Typography.Paragraph>
     </Card>
   </main>
 }

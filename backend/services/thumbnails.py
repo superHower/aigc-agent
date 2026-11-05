@@ -7,9 +7,9 @@ from pathlib import Path
 from PIL import Image, ImageOps
 
 
-def thumbnail_path(source: Path, cache: Path) -> Path:
+def thumbnail_path(source: Path, cache: Path, edge: int = 480) -> Path:
     stat = source.stat()
-    version = f'{source.resolve()}:{stat.st_mtime_ns}:{stat.st_size}'
+    version = f'{source.resolve()}:{stat.st_mtime_ns}:{stat.st_size}:{edge}'
     target = cache / (hashlib.sha256(version.encode()).hexdigest() + '.webp')
     if target.is_file():
         return target
@@ -19,9 +19,9 @@ def thumbnail_path(source: Path, cache: Path) -> Path:
     temporary = Path(name)
     try:
         with Image.open(source) as image:
-            image.draft('RGB', (480, 480))
+            image.draft('RGB', (edge, edge))
             image = ImageOps.exif_transpose(image)
-            image.thumbnail((480, 480))
+            image.thumbnail((edge, edge))
             image.convert('RGBA' if 'A' in image.getbands() else 'RGB').save(temporary, 'WEBP', quality=78)
         os.replace(temporary, target)
     finally:

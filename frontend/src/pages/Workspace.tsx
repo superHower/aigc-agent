@@ -12,6 +12,7 @@ import { ReferencePromptInput, remapReferences } from '../components/ReferencePr
 import { WorkspaceUpload } from '../components/WorkspaceUpload'
 import { useAuth } from '../components/AuthProvider'
 import { useTaskProgress } from '../hooks/useTaskProgress'
+import { readGuestDraft, saveGuestDraft, type GuestDraft, type DraftFile } from '../services/guestDraft'
 import { DeleteOutlined, DownloadOutlined, PictureOutlined, ReloadOutlined } from '@ant-design/icons'
 
 const ratioOptions = ['original', '1:1', '3:4', '4:3', '9:16', '16:9'].map(value => ({ value, label: value === 'original' ? '原比例' : value }))
@@ -24,7 +25,7 @@ const uploaded = (id: string, name: string): UploadedFile => ({ file_id: id, fil
 export function Workspace() {
   const { id } = useParams()
   const navigate = useNavigate()
-  const { user } = useAuth()
+  const { user, loading: authLoading } = useAuth()
   const isAdmin = user?.role === 'admin'
   const { task, error, refresh } = useTaskProgress(id ?? null)
   const [files, setFiles] = useState<UploadedFile[]>([])
@@ -44,16 +45,57 @@ export function Workspace() {
   const hydrated = useRef<string | null>(null)
   const uploadingRef = useRef(false)
   const submission = useRef<{ body: string; key: string } | null>(null)
+  const localFiles = useRef(new Map<string, File>())
+  const localUrls = useRef<string[]>([])
+  const draftLoaded = useRef(false)
+  const [restoring, setRestoring] = useState(false)
+  const [draftFailure, setDraftFailure] = useState('')
+  const [restoreVersion, setRestoreVersion] = useState(0)
   const active = !!task && !terminal.includes(task.status)
 
   useEffect(() => {
-    if (isAdmin) return
+    if (!user || isAdmin) return
     const load = () => Promise.all([api.get('/account/credits'), api.get('/recharge')]).then(([a, b]) => {
       setAvailable(a.data.available); setCost(b.data.current_plan.cost); setLimit(b.data.current_plan.max_processing_count)
     }).catch(() => setAvailable(null))
     void load(); const timer = window.setInterval(() => void load(), 10000)
     return () => window.clearInterval(timer)
-  }, [isAdmin])
+  }, [user?.id, isAdmin])
+
+  useEffect(() => () => { localUrls.current.forEach(url => URL.revokeObjectURL(url)) }, [])
+  useEffect(() => {
+    if (id || authLoading || draftLoaded.current) return
+    let active = true
+    setRestoring(true); setDraftFailure('')
+    const restore = async () => {
+      const draft = await readGuestDraft()
+      if (!active || !draft) return
+      const restored = new Map<string, UploadedFile>()
+      for (const file of [...draft.files, ...draft.references]) {
+        const original = new File([file.blob], file.name, { type: file.blob.type })
+        if (user) {
+          const response = await uploadFiles([original])
+          restored.set(file.id, response.files[0])
+        } else {
+          const url = URL.createObjectURL(original); localUrls.current.push(url); localFiles.current.set(file.id, original)
+          restored.set(file.id, { ...uploaded(file.id, file.name), url, size: original.size, content_type: original.type })
+        }
+      }
+      if (!active) return
+      const remap = (key: string) => restored.get(key)?.file_id ?? key
+      setFiles(draft.files.map(file => restored.get(file.id)!)); setReferences(draft.references.map(file => restored.get(file.id)!))
+      setPrompt(draft.prompt); setRatios(draft.ratios); setCount(draft.count)
+      setOverrides(Object.fromEntries(Object.entries(draft.overrides).map(([key, value]) => [remap(key), value as Overrides])))
+      setRowIds(Object.fromEntries(Object.entries(draft.rowIds).map(([key, value]) => [remap(key), remap(value)])))
+      setRowCopies(Object.fromEntries(Object.entries(draft.rowCopies).map(([key, value]) => [remap(key), value])))
+      setDirty(true)
+      if (user) { await saveGuestDraft(null); message.success('创作草稿已恢复，请确认后提交生成') }
+    }
+    void restore().then(() => { if (active) draftLoaded.current = true }).catch(reason => {
+      if (active) { setDraftFailure(reason instanceof Error ? reason.message : '草稿恢复失败，请重试'); message.error('草稿恢复失败，原草稿仍保留') }
+    }).finally(() => { if (active) setRestoring(false) })
+    return () => { active = false }
+  }, [id, authLoading, user?.id, restoreVersion])
 
   useEffect(() => {
     if (!id) {
@@ -92,7 +134,7 @@ export function Workspace() {
   })
   const total = rows.reduce((sum, row) => sum + row.aspect_ratios.length * row.output_count, 0)
   const valid = rows.every(row => row.prompt.trim() && !row.prompt.includes('（已移除的参考图）') && row.aspect_ratios.length && Number.isInteger(row.output_count) && row.output_count > 0)
-    && (isAdmin || total <= limit)
+    && (!user || isAdmin || total <= limit)
   const edit = (row: Row, field: keyof Overrides, value: string | string[] | number | undefined) => {
     setOverrides(previous => ({ ...previous, [row.id]: { ...previous[row.id], [field]: value } })); setDirty(true)
   }
@@ -120,6 +162,17 @@ export function Workspace() {
       if (reference && existing.length + batch.length > 5) { message.warning('参考图最多上传 5 张'); return false }
       uploadingRef.current = true; setUploading(true)
       try {
+        if (!user) {
+          if (batch.some(item => !['image/png', 'image/jpeg', 'image/webp'].includes(item.type) || item.size > 50 * 1024 * 1024)) throw new Error('请选择 50MB 以内的 PNG、JPG 或 WebP 图片')
+          const chosen = batch.map(item => {
+            const fileId = `guest-${idempotencyKey()}`; const url = URL.createObjectURL(item)
+            localFiles.current.set(fileId, item); localUrls.current.push(url)
+            return { ...uploaded(fileId, item.name), url, size: item.size, content_type: item.type }
+          })
+          const next = [...existing, ...chosen].sort((a, b) => a.filename.localeCompare(b.filename, 'zh-CN', { numeric: true }))
+          if (reference) updateReferences(next); else { setFiles(next); setDirty(true) }
+          return false
+        }
         const result = await uploadFiles([...batch])
         const next = [...existing, ...result.files].sort((a, b) => a.filename.localeCompare(b.filename, 'zh-CN', { numeric: true }))
         if (reference) updateReferences(next); else { setFiles(next); setDirty(true) }
@@ -132,6 +185,18 @@ export function Workspace() {
     if (!valid) { message.warning('请检查每行提示词、比例和数量，并处理已移除的参考图引用'); return }
     setSubmitting(true)
     try {
+      if (!user) {
+        const serialize = (items: UploadedFile[]): DraftFile[] => items.map(item => {
+          const blob = localFiles.current.get(item.file_id)
+          if (!blob) throw new Error('本地图片已失效，请重新选择后登录')
+          return { id: item.file_id, name: item.filename, blob }
+        })
+        const draft: GuestDraft = { files: serialize(files), references: serialize(references), prompt, ratios, count, overrides, rowIds, rowCopies }
+        await saveGuestDraft(draft)
+        message.info('草稿已保存，请登录后继续创作')
+        navigate('/login?next=%2Fworkspace')
+        return
+      }
       const payload = { mode: files.length ? references.length ? 'reference' : 'shared' : 'free',
         source_ids: files.map(file => file.file_id), reference_file_ids: references.map(file => file.file_id),
         prompt, aspect_ratios: ratios.length ? ratios : ['original'], output_count: count ?? 1,
@@ -169,6 +234,7 @@ export function Workspace() {
       } })
   }
   const reset = (row: Row, field: keyof Overrides) => row.overrides[field] !== undefined && <Button size="small" type="link" onClick={() => edit(row, field, undefined)}>恢复全局</Button>
+  if (!id && (authLoading || restoring)) return <Layout className="app-shell"><AppHeader /><Layout.Content className="workspace-content"><BrandLoading compact label="青柚正在准备工作台与创作草稿…" /></Layout.Content></Layout>
   if (id && (!task || hydrated.current !== id)) return <Layout className="app-shell"><AppHeader /><Layout.Content className="workspace-content">
     <Card className="panel-card task-loading-panel">
       {error ? <Alert type="error" message={error} action={<Button onClick={refresh}>重新加载</Button>} /> : <>
@@ -182,11 +248,12 @@ export function Workspace() {
   return <Layout className="app-shell"><AppHeader /><Layout.Content className="workspace-content creation-workspace">
     <aside className="creation-sidebar"><WorkspaceUpload title="参考图（可选）" files={references} limit={5} uploadProps={uploadProps(true)} onRemove={source => updateReferences(references.filter(file => file.file_id !== source))} numbered /></aside>
     <section className="creation-main">
+      {draftFailure && <Alert type="error" message={draftFailure} action={<Button onClick={() => setRestoreVersion(v => v + 1)}>重试恢复草稿</Button>} />}
       <div className="creation-top">
         <WorkspaceUpload title="待处理图片（可选）" files={files} limit={Number.MAX_SAFE_INTEGER} uploadProps={uploadProps(false)} onRemove={source => { setFiles(previous => previous.filter(file => file.file_id !== source)); setDirty(true) }} compact />
         <Card title="提示词与生成设置" className="panel-card"><div className="creation-settings-columns">
           <div className="creation-prompt-settings"><PromptTemplatePicker value={prompt} onChange={value => { setPrompt(value); setDirty(true) }} /><ReferencePromptInput value={prompt} onChange={value => { setPrompt(value); setDirty(true) }} references={references} /></div>
-          <div className="creation-generation-settings"><Checkbox.Group options={ratioOptions} value={ratios} onChange={values => { setRatios(values.map(String)); setDirty(true) }} /><Space><Typography.Text>每种比例创作数量</Typography.Text><InputNumber aria-label="全局创作数量" min={1} precision={0} value={count} onChange={value => { setCount(value); setDirty(true) }} /></Space><Typography.Text type="secondary">全局设置只更新未单独设置的字段。{!isAdmin && `所有步骤的比例数 × 创作数量合计最多 ${limit} 张。`}</Typography.Text>{!isAdmin && total > limit && <Alert type="warning" message={`预计生成 ${total} 张，超过套餐最大处理张数 ${limit} 张，请调整列表中的比例、数量或步骤行数。`} />}<Space wrap><Button type="primary" loading={submitting} disabled={!valid || uploading || active || (!!id && !task) || (!isAdmin && (available === null || available < total * cost))} onClick={() => void generate()}>{id ? '再次创作（新任务）' : '提交创作任务'}</Button><Typography.Text>预计 {total} 张{!isAdmin && ` · ${total * cost} 积分`}</Typography.Text><Link to="/tasks">任务历史</Link>{id && <Link to="/workspace">新建创作</Link>}</Space></div>
+          <div className="creation-generation-settings"><Checkbox.Group options={ratioOptions} value={ratios} onChange={values => { setRatios(values.map(String)); setDirty(true) }} /><Space><Typography.Text>每种比例创作数量</Typography.Text><InputNumber aria-label="全局创作数量" min={1} precision={0} value={count} onChange={value => { setCount(value); setDirty(true) }} /></Space><Typography.Text type="secondary">全局设置只更新未单独设置的字段。{!!user && !isAdmin && `所有步骤的比例数 × 创作数量合计最多 ${limit} 张。`}</Typography.Text>{!!user && !isAdmin && total > limit && <Alert type="warning" message={`预计生成 ${total} 张，超过套餐最大处理张数 ${limit} 张，请调整列表中的比例、数量或步骤行数。`} />}<Space wrap><Button type="primary" loading={submitting} disabled={!valid || uploading || active || (!!id && !task) || (!!user && !isAdmin && (available === null || available < total * cost))} onClick={() => void generate()}>{!user ? '登录并生成' : id ? '再次创作（新任务）' : '提交创作任务'}</Button><Typography.Text>预计 {total} 张{!!user && !isAdmin && ` · ${total * cost} 积分`}</Typography.Text>{user && <Link to="/tasks">任务历史</Link>}{id && <Link to="/workspace">新建创作</Link>}</Space></div>
         </div></Card>
       </div>
       <Card title="处理步骤列表" className="panel-card creation-comparison" extra={<Typography.Text type="secondary">{rows.length} 个创作步骤</Typography.Text>}>

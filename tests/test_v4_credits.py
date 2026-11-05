@@ -291,11 +291,12 @@ def test_register_grant_failure_rolls_back_account_and_code(identity_app, monkey
     from backend.services import identity
     store, codes, _ = identity_app
     identity.issue_sms(store, '13800000010', 'register', 'local')
-    original = credits.trial
+    from backend.services import registration
+    original = registration.award
     def broken(*args):
         original(*args)
         raise RuntimeError('simulated crash')
-    monkeypatch.setattr(credits, 'trial', broken)
+    monkeypatch.setattr(registration, 'award', broken)
     with pytest.raises(RuntimeError):
         identity.register(store, 'rollback_user', '13800000010', 'password-123', codes[('13800000010', 'register')])
     with store.transaction() as db:

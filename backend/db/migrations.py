@@ -380,6 +380,17 @@ def migrate(store):
                 db.execute('DROP TABLE membership_plans')
                 db.execute('ALTER TABLE membership_plans_new RENAME TO membership_plans')
             stamp(db, 19)
+        if 20 not in applied:
+            db.execute('ALTER TABLE users ADD COLUMN has_created INTEGER NOT NULL DEFAULT 0')
+            db.execute("UPDATE users SET has_created=1 WHERE id IN (SELECT t.owner_id FROM tasks t JOIN jobs j ON j.task_id=t.id WHERE j.status='done' AND j.step LIKE 'custom_%')")
+            db.execute("INSERT INTO system_settings (key,value) VALUES ('registration_credits','500') ON CONFLICT(key) DO NOTHING")
+            db.execute('''CREATE TABLE showcase_cases (
+                id TEXT PRIMARY KEY, title TEXT NOT NULL, description TEXT NOT NULL,
+                image_path TEXT NOT NULL, published INTEGER NOT NULL DEFAULT 0,
+                featured INTEGER NOT NULL DEFAULT 0, sort_order INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+            )''')
+            stamp(db, 20)
 
 
 def stamp(db, version):

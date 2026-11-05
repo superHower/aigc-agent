@@ -31,6 +31,7 @@ from backend.routes.orders import router as orders_router
 from backend.routes.recharge import router as recharge_router
 from backend.routes.operations import router as operations_router
 from backend.routes.alipay import router as alipay_router
+from backend.routes.showcase import router as showcase_router
 from backend.services import credits
 from backend.services.access import current_user, require_file, require_task, visible_job
 from backend.services.channels import ChannelStore, ChannelPool
@@ -142,6 +143,7 @@ app.include_router(orders_router)
 app.include_router(recharge_router)
 app.include_router(operations_router)
 app.include_router(alipay_router)
+app.include_router(showcase_router)
 
 
 @app.exception_handler(RequestValidationError)
@@ -156,6 +158,8 @@ async def migration_access(request: Request, call_next):
     if path.startswith(('/api/orders', '/api/admin/orders', '/api/admin/payment-codes', '/api/alipay', '/api/order-evidence-assets', '/api/admin/packages')) or path in ('/api/payment-availability', '/api/packages', '/api/auth/captcha', '/api/auth/sms'):
         return JSONResponse({'detail': '此入口已停用，请通过充值中心联系微信客服'}, status_code=410)
     if path.startswith('/api/') and request.method != 'OPTIONS':
+        if request.method == 'GET' and (path in ('/api/public/config', '/api/cases') or (path.startswith('/api/cases/') and path.endswith('/image'))):
+            return await call_next(request)
         if path == '/api/health':
             return JSONResponse({'status': 'ok'})
         if path == '/api/packages' and request.method == 'GET':

@@ -324,6 +324,8 @@ class TaskStore:
             if task is None:
                 raise ValueError("task not found")
             outputs = json.loads(task['edit_rule']).get('outputs', {})
+            if connection.execute("SELECT 1 FROM jobs WHERE task_id=? AND status='done' AND step LIKE 'custom_%' LIMIT 1", (task_id,)).fetchone():
+                connection.execute('UPDATE users SET has_created=1 WHERE id=(SELECT owner_id FROM tasks WHERE id=?)', (task_id,))
             statuses = [job["status"] for job in jobs if not outputs.get(job['id'], {}).get('superseded')]
             if any(status in {"pending", "processing"} for status in statuses):
                 return task["status"]

@@ -40,9 +40,8 @@ def register_email(store, name, address, password, ip):
         ident = uuid4().hex
         db.execute('INSERT INTO users (id,username,email,password_hash,role,created_at) VALUES (?,?,?,?,?,?)',
                    (ident, name, address, password_hash, 'user', utc_now()))
-        from backend.services.credits import ensure_account, grant
-        ensure_account(db, ident)
-        grant(db, ident, 500, 'trial', 'registration:' + ident)
+        from backend.services.registration import award
+        award(db, ident)
     return {'id': ident, 'username': name, 'role': 'user'}
 
 
@@ -148,8 +147,8 @@ def register(store, name, number, password, code):
             error = '用户名或手机号已被使用'
         else:
             db.execute('INSERT INTO users (id,username,phone,password_hash,role,created_at) VALUES (?,?,?,?,?,?)', (user_id, name, number, password_hash, 'user', utc_now()))
-            from backend.services.credits import trial
-            trial(db, user_id, number)
+            from backend.services.registration import award
+            award(db, user_id)
     if error:
         raise HTTPException(400, error)
     return {'id': user_id, 'username': name, 'role': 'user'}

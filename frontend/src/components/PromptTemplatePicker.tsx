@@ -3,8 +3,14 @@ import { Alert, Button, Input, List, Modal, Select, Space, Tag, Typography } fro
 import { Link } from 'react-router-dom'
 import { categoryOptions, filterTemplates, usePromptLibrary } from '../hooks/usePromptLibrary'
 import { PromptTemplateEditor } from './PromptTemplateEditor'
+import { useAuth } from './AuthProvider'
 
 export function PromptTemplatePicker({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  const { user } = useAuth()
+  return user ? <AuthenticatedPromptTemplatePicker value={value} onChange={onChange} /> : null
+}
+
+function AuthenticatedPromptTemplatePicker({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   const library = usePromptLibrary()
   const [open, setOpen] = useState(false)
   const [editorOpen, setEditorOpen] = useState(false)

@@ -8,6 +8,7 @@ import { useAuth } from './AuthProvider'
 import type { CreditLot } from './CreditBreakdown'
 
 const management = [
+  { key: '/admin/cases', label: '优秀案例管理' },
   { key: '/admin', label: '经营总览' }, { key: '/admin/users', label: '用户管理' },
   { key: '/admin/packages', label: '套餐设置' }, { key: '/channels', label: '渠道管理' },
   { key: '/admin/attempts', label: '调用明细' }, { key: '/admin/audit', label: '操作审计' },
@@ -45,13 +46,16 @@ export function AppHeader() {
     window.addEventListener('focus', refresh)
     return () => { disposed = true; window.clearInterval(timer); window.removeEventListener('focus', refresh) }
   }, [user?.id, isAdmin, location.pathname])
-  const items = isAdmin ? [
+  const items = !user ? [
+    { key: '/', label: '首页' }, { key: '/workspace', label: '工作台' }, { key: '/cases', label: '优秀案例' },
+  ] : isAdmin ? [
     { key: '/', label: '首页' }, { key: '/workspace', label: '工作台' },
     { key: '/tasks', label: '任务记录' }, { key: '/prompts', label: '提示词管理' },
   ] : [
     { key: '/', label: '首页' }, { key: '/workspace', label: '工作台' }, { key: '/tasks', label: '任务历史' },
     { key: '/account/recharge', label: '充值中心' }, { key: '/prompts', label: '提示词管理' },
   ]
+  if (user) items.splice(2, 0, { key: '/cases', label: '优秀案例' })
   const selected = (key: string) => key === '/' ? location.pathname === '/' : location.pathname === key || location.pathname.startsWith(key + '/')
   const currentManagement = management.find(item => item.key === location.pathname)
   const generalAvailable = account?.lots.filter(lot => !lot.expires_at).reduce((sum, lot) => sum + lot.available, 0)
@@ -84,9 +88,11 @@ export function AppHeader() {
       {items.map(item => <NavLink key={item.key} to={item.key} className={`app-nav-link${selected(item.key) ? ' app-nav-link-active' : ''}`} aria-current={selected(item.key) ? 'page' : undefined}>{item.label}</NavLink>)}
     </nav>
     <div className="header-account">
+      {!user ? <Space><NavLink to="/login"><Button type="text">登录</Button></NavLink><NavLink to="/register"><Button type="primary">注册</Button></NavLink></Space> : <>
       {isAdmin ? <span className="header-credit">不限使用</span> : <Button type="text" className="header-credit" onClick={() => navigate('/account/credits')}>{unavailable ? '积分待更新' : `积分 ${account?.available ?? '—'}`}</Button>}
       {isAdmin && channelAlerts.length > 0 && <Button type="text" danger onClick={() => navigate('/channels')}>渠道异常 ({channelAlerts.length})</Button>}
       <Popover content={details} trigger={['hover', 'click']} placement="bottomRight"><Badge dot={isAdmin && channelAlerts.length > 0}><Button type="text" className="header-username" icon={<UserOutlined />} aria-label={`${user?.username}的账户信息`}>{user?.username}<DownOutlined /></Button></Badge></Popover>
+      </>}
     </div>
   </Layout.Header></>
 }

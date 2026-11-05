@@ -71,11 +71,14 @@ def test_admission_joint_capacity_fairness_and_expiry(ledger):
             from backend.services import subscriptions
             credits.begin(db)
             subscriptions.assign(db, 'user', 'weekly')
+            # Concurrency is now a global risk setting, independent of membership.
+            db.execute("UPDATE system_settings SET value='3' WHERE key='risk_concurrency'")
         await asyncio.sleep(.1)
         assert started == ['first', 'second']
         with ledger.transaction() as db:
             db.execute('UPDATE subscriptions SET expires_at=?', ((datetime.now(timezone.utc)-timedelta(seconds=1)).isoformat(),))
             db.execute('UPDATE users SET membership_expires_at=?', ((datetime.now(timezone.utc)-timedelta(seconds=1)).isoformat(),))
+            db.execute("UPDATE system_settings SET value='1' WHERE key='risk_concurrency'")
         third = asyncio.create_task(work('third', 'user', free))
         await asyncio.sleep(.1)
         # Expiry doesn't stop either in-flight request, and blocks new starts.

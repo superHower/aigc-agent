@@ -15,12 +15,16 @@ export function Packages() {
   const [riskForm] = Form.useForm()
   const [riskBusy, setRiskBusy] = useState(false)
   const [riskSaved, setRiskSaved] = useState(false)
+  const [registrationCredits, setRegistrationCredits] = useState<number | null>(null)
+  const [registrationBusy, setRegistrationBusy] = useState(false)
+  useEffect(() => { api.get('/admin/registration-settings').then(r => setRegistrationCredits(r.data.registration_credits)).catch(e => setError(promptError(e))) }, [])
   const load = () => api.get('/admin/membership-plans').then(r => setItems(r.data.items))
   const closeEditor = () => { setCreating(false); setEditing(undefined); form.resetFields() }
   const remove = async (plan: Plan) => { try { setBusy(true); await api.delete(`/admin/membership-plans/${plan.id}`); setError(''); await load() } catch (e) { setError(promptError(e)) } finally { setBusy(false) } }
   useEffect(() => { Promise.all([load(), api.get('/admin/risk-settings').then(r => riskForm.setFieldsValue(r.data)), api.get('/recharge').then(r => setServiceUrl(r.data.customer_service_url))]).catch(e => setError(promptError(e))) }, [])
   return <div className="app-shell"><AppHeader /><main className="workspace-content"><Space direction="vertical" size="large" className="page-stack">
     {error && <Alert type="error" message={error} />}
+    <Card title="新用户注册赠送积分"><Typography.Paragraph type="secondary">只影响保存后新注册的账号，不调整老用户积分。0 表示不赠送；赠送为永久有效的通用积分。</Typography.Paragraph><Space wrap><InputNumber aria-label="新用户注册赠送积分" min={0} max={10000000} precision={0} value={registrationCredits} onChange={setRegistrationCredits} /><Button type="primary" loading={registrationBusy} disabled={registrationCredits === null} onClick={async () => { try { setRegistrationBusy(true); await api.put('/admin/registration-settings', { registration_credits: registrationCredits }); setError(''); Modal.success({ title: '注册赠送积分已保存' }) } catch (e) { setError(promptError(e)) } finally { setRegistrationBusy(false) } }}>保存注册赠送</Button></Space></Card>
     <Card title="全局防滥用风控">
       <Typography.Paragraph type="secondary">统一作用于所有账号，保存后立即生效。0 表示关闭对应风控。日消耗按 UTC 自然日统计，包含任务预留积分；并发仍受系统及渠道容量约束。</Typography.Paragraph>
       {riskSaved && <Alert type="success" message="全局风控设置已保存" showIcon />}

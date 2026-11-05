@@ -58,6 +58,7 @@ def validate(store, media_dir=None):
             report['foreign_key_errors'] = [tuple(r) for r in db.execute('PRAGMA foreign_key_check')]
         if media_dir is not None:
             paths = [r['path'] for r in db.execute('SELECT path FROM files')]
+            paths += [r['image_path'] for r in db.execute('SELECT image_path FROM showcase_cases')]
             paths += [r['path'] for r in db.execute('SELECT path FROM payment_assets')]
             paths += [r['input_path'] for r in db.execute("SELECT input_path FROM jobs WHERE input_path != ''")]
             paths += [r['output_path'] for r in db.execute("SELECT output_path FROM jobs WHERE output_path != ''")]
@@ -157,6 +158,7 @@ def import_sqlite(source: Path, target: TaskStore):
         tables += ['packages', 'membership_entries']
         tables += ['payment_assets', 'payment_codes', 'orders', 'order_evidence', 'payment_receipts', 'order_reviews', 'financial_requests', 'credit_adjustments']
         tables += ['video_jobs', 'membership_plans', 'subscriptions', 'membership_periods', 'membership_usage']
+        tables += ['showcase_cases']
         available = {r[0] for r in original.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         with target.transaction() as db:
             db.execute('BEGIN')

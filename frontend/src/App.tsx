@@ -12,15 +12,11 @@ import { Credits } from './pages/Credits'
 import { Packages } from './pages/Packages'
 import { Users } from './pages/Users'
 import { AuthProvider, RequireAuth, useAuth } from './components/AuthProvider'
+import { Home } from './pages/Home'
+import { Cases, CaseManagement } from './pages/Cases'
 
-const Dashboard = lazy(() =>
-  import('./pages/Dashboard').then((module) => ({ default: module.Dashboard })),
-)
 const Operations = lazy(() => import('./pages/Operations').then(m => ({ default: m.Operations })))
 const OperationRecords = lazy(() => import('./pages/Operations').then(m => ({ default: m.OperationRecords })))
-function Home() {
-  return <Suspense fallback={<BrandLoading />}><Dashboard /></Suspense>
-}
 function AppFrame({ children }: { children: ReactNode }) {
   const { user } = useAuth()
   return <div className={user?.role === 'admin' ? 'admin-layout' : undefined}>{children}</div>
@@ -35,19 +31,16 @@ export function App() {
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<PhoneAuth />} />
         <Route path="/forgot-password" element={<PhoneAuth reset />} />
-        <Route element={<RequireAuth />}>
-        <Route
-          path="/"
-          element={
-            <Home />
-          }
-        />
+        <Route path="/" element={<Home />} />
         <Route path="/workspace" element={<Workspace />} />
+        <Route path="/cases" element={<Cases />} />
+        <Route element={<RequireAuth />}>
         <Route path="/account/recharge" element={<Credits />} />
         <Route path="/account/credits" element={<Navigate to="/account/recharge" replace />} />
         <Route path="/account/membership" element={<Navigate to="/account/recharge" replace />} />
         <Route path="/orders/*" element={<Navigate to="/account/recharge" replace />} />
         <Route element={<RequireAuth admin />}>
+          <Route path="/admin/cases" element={<CaseManagement />} />
           <Route path="/admin" element={<Suspense fallback={<BrandLoading />}><Operations /></Suspense>} />
           <Route path="/admin/users" element={<Users />} />
           <Route path="/admin/audit" element={<Suspense fallback={<BrandLoading />}><OperationRecords /></Suspense>} />

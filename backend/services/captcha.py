@@ -50,8 +50,8 @@ def register(store, name, number, password, challenge_id, code):
         else:
             db.execute('INSERT INTO users (id,username,phone,password_hash,role,created_at) VALUES (?,?,?,?,?,?)',
                        (user_id, name, number, password_hash, 'user', utc_now()))
-            from backend.services.credits import trial
-            trial(db, user_id, number)
+            from backend.services.registration import award
+            award(db, user_id)
     if error:
         raise HTTPException(400, error)
     return {'id': user_id, 'username': name, 'role': 'user'}
