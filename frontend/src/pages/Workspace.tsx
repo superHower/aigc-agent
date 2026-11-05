@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Alert, Button, Card, Checkbox, InputNumber, Layout, Modal, Progress, Select, Skeleton, Space, Table, Tag, Typography, message } from 'antd'
+import { Alert, Button, Card, Checkbox, InputNumber, Layout, Modal, Progress, Skeleton, Space, Table, Tag, Typography, message } from 'antd'
 import { BrandLoading } from '../components/Brand'
 import { PreviewImage } from '../components/PreviewImage'
 import type { UploadProps } from 'antd'
@@ -233,7 +233,7 @@ export function Workspace() {
         } catch (reason) { message.error(promptError(reason)); throw reason }
       } })
   }
-  const reset = (row: Row, field: keyof Overrides) => row.overrides[field] !== undefined && <Button size="small" type="link" onClick={() => edit(row, field, undefined)}>恢复全局</Button>
+  const reset = (row: Row, field: keyof Overrides) => row.overrides[field] !== undefined && <div className="creation-override-actions"><span>已单独设置</span><Button size="small" type="link" onClick={() => edit(row, field, undefined)}>恢复全局</Button></div>
   if (!id && (authLoading || restoring)) return <Layout className="app-shell"><AppHeader /><Layout.Content className="workspace-content"><BrandLoading compact label="青柚正在准备工作台与创作草稿…" /></Layout.Content></Layout>
   if (id && (!task || hydrated.current !== id)) return <Layout className="app-shell"><AppHeader /><Layout.Content className="workspace-content">
     <Card className="panel-card task-loading-panel">
@@ -267,17 +267,18 @@ export function Workspace() {
           {!task.workspace && <Alert type="info" message="此历史任务未保存完整工作台配置。可恢复的内容已载入；缺失的比例或数量使用默认值，请在再次创作前核对。" />}
         </>}
         <Table<Row> className="creation-table" rowKey="id" dataSource={id && !task ? [] : rows} pagination={false} scroll={{ x: 1100 }} columns={[
-          { title: '待处理图', width: 140, render: (_, row, index) => <div className="creation-source"><span className="creation-step-number">步骤 {String(index + 1).padStart(2, '0')}</span>{row.file ? <><PreviewImage width={104} src={row.file.url} /><div className="creation-filename" title={row.file.filename}>{row.file.filename}</div></> : <div className="creation-source-empty"><PictureOutlined /><span>自由创作</span></div>}</div> },
-          { title: task ? '提示词（下次创作）' : '提示词', width: 300, render: (_, row) => <><ReferencePromptInput value={row.prompt} onChange={value => edit(row, 'prompt', value)} references={references} />{row.overrides.prompt !== undefined && <Tag>已单独设置</Tag>}{reset(row, 'prompt')}</> },
-          { title: '比例', width: 155, render: (_, row) => <><Select aria-label={`比例 ${row.file?.filename ?? '自由创作'}`} mode="multiple" style={{ width: '100%' }} options={ratioOptions} value={row.aspect_ratios} onChange={value => edit(row, 'aspect_ratios', value)} />{row.overrides.aspect_ratios !== undefined && <Tag>已单独设置</Tag>}{reset(row, 'aspect_ratios')}</> },
-          { title: '创作数量', width: 115, render: (_, row) => <><InputNumber aria-label={`数量 ${row.file?.filename ?? '自由创作'}`} min={1} precision={0} value={row.output_count || null} onChange={value => edit(row, 'output_count', value ?? 0)} style={{ width: 80 }} />{row.overrides.output_count !== undefined && <Tag>已单独设置</Tag>}{reset(row, 'output_count')}</> },
+          { title: '比例', width: 125, render: (_, row) => <><Checkbox.Group className="creation-ratio-options" aria-label={`比例 ${row.file?.filename ?? '自由创作'}`} options={ratioOptions} value={row.aspect_ratios} onChange={value => edit(row, 'aspect_ratios', value.map(String))} />{reset(row, 'aspect_ratios')}</> },
+          { title: task ? '提示词（下次创作）' : '提示词', width: 300, render: (_, row) => <><ReferencePromptInput value={row.prompt} onChange={value => edit(row, 'prompt', value)} references={references} />{reset(row, 'prompt')}</> },
+          { title: '待处理图', width: 250, render: (_, row, index) => <><div className="creation-step-number">步骤 {String(index + 1).padStart(2, '0')}</div><div className="creation-source"><div className="creation-result-heading creation-filename" title={row.file?.filename}>{row.file?.filename ?? '自由创作'}</div>{row.file ? <PreviewImage width={140} src={row.file.url} alt={row.file.filename} /> : <div className="creation-source-empty"><PictureOutlined /><span>自由创作</span></div>}<div className="creation-result-body"><div className="creation-source-count"><label htmlFor={`creation-count-${row.id}`}>每种比例创作数量</label><InputNumber id={`creation-count-${row.id}`} aria-label={`数量 ${row.file?.filename ?? '自由创作'}`} min={1} precision={0} value={row.output_count || null} onChange={value => edit(row, 'output_count', value ?? 0)} />{reset(row, 'output_count')}</div></div></div></> },
           { title: '本次任务结果', render: (_, row) => <><Space className="creation-row-toolbar" wrap><Typography.Text type="secondary">{row.jobs.length ? `${row.jobs.filter(job => job.status === 'done').length}/${row.jobs.length} 已完成` : '尚未提交'}</Typography.Text><Button size="small" icon={<ReloadOutlined />} disabled={active || uploading || !row.jobs.length} onClick={() => rerunRow(row)}>重试此步骤</Button><Button size="small" onClick={() => copyRow(row)}>复制本行</Button>{(rowCopies[row.source_id || 'free'] ?? []).includes(row.id) && <Button size="small" type="text" icon={<DeleteOutlined />} danger onClick={() => { setRowCopies(previous => ({ ...previous, [row.source_id || 'free']: previous[row.source_id || 'free'].filter(copy => copy !== row.id) })); setDirty(true) }}>删除本行</Button>}</Space><div className="creation-results">{row.jobs.map((job, index) => <div className="creation-result" key={job.id}>
             <div className="creation-result-heading">{job.aspect_ratio === 'original' ? '原比例' : job.aspect_ratio ?? job.target_id ?? '历史步骤'} · {job.creation_index ?? index + 1}</div>
             {job.output_url ? job.media_type === 'video' ? <video controls preload="none" width={140} src={job.output_url} /> : <PreviewImage width={140} src={job.output_url} /> : <div className="creation-result-placeholder"><PictureOutlined /><span>{jobLabels[job.status] ?? job.status}</span></div>}
-            <div className="creation-result-body"><Tag color={job.status === 'done' ? 'success' : job.status === 'failed' ? 'error' : job.status === 'processing' ? 'processing' : 'default'}>{jobLabels[job.status] ?? job.status}</Tag>
-            {job.duration_seconds != null && <div>{job.duration_seconds.toFixed(1)} 秒 · 重试 {job.retry_count}</div>}{isAdmin && job.channel_name && <div>{job.channel_name}</div>}
-            {job.output_url && <Button size="small" type="text" icon={<DownloadOutlined />} href={job.output_url} download={job.output_filename ?? undefined}>下载</Button>}
-          </div></div>)}</div></> },
+            <div className="creation-result-body">
+              <Tag color={job.status === 'done' ? 'success' : job.status === 'failed' ? 'error' : job.status === 'processing' ? 'processing' : 'default'}>{jobLabels[job.status] ?? job.status}</Tag>            
+              {job.output_url && <Button size="small" type="text" icon={<DownloadOutlined />} href={job.output_url} download={job.output_filename ?? undefined}>下载</Button>}
+              {job.duration_seconds != null && <div>{job.duration_seconds.toFixed(1)} 秒 · 重试 {job.retry_count}</div>}{isAdmin && job.channel_name && <div>{job.channel_name}</div>}
+            </div></div>)}</div></> 
+          },
         ]} />
       </Card>
     </section>
