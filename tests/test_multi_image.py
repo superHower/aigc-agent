@@ -470,6 +470,22 @@ def test_api_without_ocr_and_zip_order(tmp_path, monkeypatch):
     assert detail["jobs"][0]["output_filename"] == "图1-原比例.png"
     assert detail["jobs"][0]["source_filename"] == "图1.png"
     assert all(job["reference_urls"] == [] for job in detail["jobs"])
+    # History summaries bypass expensive per-task detail construction.
+    with monkeypatch.context() as summary_patch:
+        summary_patch.setattr('backend.main.task_view', lambda *_: pytest.fail('summary must not build task details'))
+        summary = client.get('/api/tasks?summary=true').json()['items'][0]
+    assert summary['id'] == task_id
+    assert summary['total_jobs'] == summary['completed_jobs'] == 3
+    assert 'jobs' not in summary and 'workspace' not in summary
+    assert summary['source_url'] == '/api/files/src_1'
+    preview = client.get(summary['output_url'] + '/thumbnail')
+    assert preview.status_code == 200
+    assert preview.headers['content-type'] == 'image/webp'
+    assert preview.headers['cache-control'].startswith('private')
+    with Image.open(io.BytesIO(preview.content)) as image:
+        assert max(image.size) <= 480
+    assert client.get(summary['output_url'] + '/thumbnail').content == preview.content
+    assert TestClient(app).get(summary['output_url'] + '/thumbnail').status_code == 401
     response = client.get(f"/api/task/{task_id}/download")
     assert response.status_code == 200
     with ZipFile(io.BytesIO(response.content)) as archive:

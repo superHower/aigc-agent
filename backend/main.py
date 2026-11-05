@@ -628,7 +628,7 @@ def task_view(request: Request, task_id: str) -> TaskView:
     views = []
     for job in jobs:
         output_url = (
-            f"/api/files/{Path(job['output_path']).name}"
+            f"/api/files/{job['id']}"
             if job["output_path"]
             else None
         )
@@ -703,12 +703,12 @@ def task_credit_summary(store, task_id):
 
 
 @app.get("/api/task/{task_id}", response_model=TaskView)
-async def get_task(task_id: str, request: Request):
+def get_task(task_id: str, request: Request):
     return task_view(request, task_id)
 
 
 @app.get("/api/tasks")
-async def list_tasks(request: Request, limit: int = 20, offset: int = 0):
+def list_tasks(request: Request, limit: int = 20, offset: int = 0, summary: bool = False):
     current = state(request)
     if limit < 1 or limit > 100 or offset < 0:
         raise HTTPException(status_code=422, detail="invalid pagination")
@@ -716,6 +716,22 @@ async def list_tasks(request: Request, limit: int = 20, offset: int = 0):
     user = current_user(request)
     owner_id = user["id"] if user["role"] != "admin" else None
     for task in current.store.list_tasks(limit=limit, offset=offset, owner_id=owner_id):
+        if summary:
+            rule = json.loads(task['edit_rule'])
+            jobs = [job for job in current.store.get_jobs(task['id'])
+                    if not rule.get('outputs', {}).get(job['id'], {}).get('superseded')]
+            first = jobs[0] if jobs else None
+            result = next((job for job in jobs if job['status'] == 'done' and job['output_path']
+                           and (not rule.get('outputs') or rule['outputs'].get(job['id'], {}).get('variant'))), None)
+            items.append({
+                'id': task['id'], 'status': task['status'], 'updated_at': task['updated_at'],
+                'user_prompt': rule.get('user_prompt', job_user_prompt(rule, first) if first else ''),
+                'total_jobs': len(jobs), 'completed_jobs': sum(job['status'] == 'done' for job in jobs),
+                'source_url': f"/api/files/{first['source_id']}" if first and first['source_id'] else None,
+                'output_url': f"/api/files/{result['id']}" if result else None,
+                'media_type': rule.get('generation_kind', 'image'),
+            })
+            continue
         view = task_view(request, task["id"])
         items.append(view.model_dump(mode="json"))
     return {"items": items, "limit": limit, "offset": offset, "total": current.store.count_tasks(owner_id)}
@@ -827,24 +843,43 @@ async def cancel_task(task_id: str, request: Request):
 
 
 @app.get("/api/files/{file_id}")
-async def download_file(file_id: str, request: Request):
+def download_file(file_id: str, request: Request):
+    path, record = resolve_file(file_id, request)
+    return FileResponse(path, media_type=record['mime_type'] if record else None,
+                        filename=record['original_name'] if record else None,
+                        headers={'Cache-Control': 'private, max-age=3600'})
+
+
+def resolve_file(file_id: str, request: Request):
     current = state(request)
     record = current.store.get_file(file_id)
     if record is not None:
         require_file(request, file_id)
         path = Path(record["path"])
         if path.exists():
-            return FileResponse(path, media_type=record["mime_type"], filename=record["original_name"])
+            return path, record
     job = current.store.get_job(file_id)
     if job is not None and job["output_path"]:
         visible_job(request, job)
         output_path = Path(job["output_path"])
         if output_path.exists() and output_path.is_file():
-            return FileResponse(output_path)
+            return output_path, None
     output_job = current.store.get_job_by_output_name(file_id)
     if output_job is not None and output_job["output_path"]:
         visible_job(request, output_job)
         output_path = Path(output_job["output_path"])
         if output_path.exists() and output_path.is_file():
-            return FileResponse(output_path)
+            return output_path, None
     raise HTTPException(status_code=404, detail="file not found")
+
+
+@app.get('/api/files/{file_id}/thumbnail')
+def download_thumbnail(file_id: str, request: Request):
+    from PIL import UnidentifiedImageError
+    from backend.services.thumbnails import thumbnail_path
+    path, _ = resolve_file(file_id, request)
+    try:
+        preview = thumbnail_path(path, state(request).settings.data_dir / 'thumbnails')
+    except (UnidentifiedImageError, OSError, ValueError):
+        raise HTTPException(422, '无法生成此文件的预览')
+    return FileResponse(preview, media_type='image/webp', headers={'Cache-Control': 'private, max-age=3600'})

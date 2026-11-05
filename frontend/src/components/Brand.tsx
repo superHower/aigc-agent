@@ -13,8 +13,8 @@ export function BrandIcon() {
   return <img className="brand-icon" src={logoUrl} alt="青柚" width={48} height={48} />
 }
 
-export function BrandLoading() {
-  return <div className="brand-loading" role="status"><BrandIcon /><span>青柚 · 加载中…</span></div>
+export function BrandLoading({ compact = false, label = '青柚 · 加载中…' }: { compact?: boolean; label?: string }) {
+  return <div className={`brand-loading${compact ? ' brand-loading-compact' : ''}`} role="status" aria-live="polite"><span className="qingyou-loading-orbit"><BrandIcon /></span><span>{label}</span></div>
 }
 
 export function BrandProgress() {

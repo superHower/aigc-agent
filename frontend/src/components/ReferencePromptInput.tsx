@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { Popover } from 'antd'
 import type { UploadedFile } from '../api/client'
+import { thumbnailUrl } from './PreviewImage'
 
 export const referenceLabel = (index: number) => `参考图${'一二三四五'[index]}`
 
@@ -92,7 +93,7 @@ export function ReferencePromptInput({ value, onChange, references }: {
           const start = offset
           offset += part.length
           const file = references.find((_, number) => referenceLabel(number) === part)
-          return file ? <Popover key={index} mouseEnterDelay={0.15} content={<div className="reference-prompt-preview"><img src={file.url} alt={part} /><div>{part} · {file.filename}</div></div>}>
+          return file ? <Popover key={index} mouseEnterDelay={0.15} content={<div className="reference-prompt-preview"><img src={thumbnailUrl(file.url)} alt={part} loading="lazy" /><div>{part} · {file.filename}</div></div>}>
             <span className="reference-prompt-token" onMouseDown={event => {
               event.preventDefault(); input.current?.focus(); input.current?.setSelectionRange(start + part.length, start + part.length)
             }}>{part}</span>
@@ -103,7 +104,7 @@ export function ReferencePromptInput({ value, onChange, references }: {
         style={{ left: Math.max(0, Math.min(mention.x, (input.current?.clientWidth ?? 300) - 260)), top: mention.y }}>
         {references.map((file, index) => <button key={file.file_id} type="button" role="option" aria-selected={active === index}
           className={active === index ? 'active' : ''} onMouseDown={event => event.preventDefault()} onClick={() => choose(index)}>
-          <img src={file.url} alt="" /><span><strong>{referenceLabel(index)}</strong><small>{file.filename}</small></span>
+          <img src={thumbnailUrl(file.url)} alt="" loading="lazy" /><span><strong>{referenceLabel(index)}</strong><small>{file.filename}</small></span>
         </button>)}
       </div>}
     </div>

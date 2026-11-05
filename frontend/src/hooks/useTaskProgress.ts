@@ -7,16 +7,17 @@ export function useTaskProgress(taskId: string | null) {
   const [refreshVersion, setRefreshVersion] = useState(0)
 
   useEffect(() => {
-    setTask(null)
+    setTask(previous => previous?.id === taskId ? previous : null)
     setError(null)
     if (!taskId) {
       return
     }
     let active = true
+    const controller = new AbortController()
     let timer: number | undefined
     const poll = async () => {
       try {
-        const next = await getTask(taskId)
+        const next = await getTask(taskId, controller.signal)
         if (!active) return
         setTask(next)
         setError(null)
@@ -43,11 +44,12 @@ export function useTaskProgress(taskId: string | null) {
     void poll()
     return () => {
       active = false
+      controller.abort()
       if (timer) window.clearTimeout(timer)
     }
   }, [taskId, refreshVersion])
 
-  return { task, error, refresh: () => setRefreshVersion((version) => version + 1) }
+  return { task: task?.id === taskId ? task : null, error, refresh: () => setRefreshVersion((version) => version + 1) }
 }
 
 function getStatus(reason: unknown): number | undefined {
