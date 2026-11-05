@@ -34,6 +34,31 @@ def safe_stem(name: str) -> str:
 
 
 def plan_multi_image(payload: MultiImageRequest, sources: dict, analyses: dict[str, AnalyzeFileResult], data_dir: Path, prompt_group: dict | None = None):
+    if payload.rows:
+        jobs, chains = [], {}
+        rule = {'multi_image': True, 'mode': payload.mode, 'quality': payload.quality,
+                'size': 'auto', 'output_format': 'png', 'outputs': {}, 'user_prompt': '\n'.join(dict.fromkeys(row.prompt for row in payload.rows)),
+                'workspace': payload.model_dump(), 'reference_paths': []}
+        for row_index, row in enumerate(payload.rows, 1):
+            single = payload.model_copy(update={'rows': [], 'source_ids': [row.source_id] if row.source_id else [],
+                'mode': 'free', 'prompt': row.prompt, 'aspect_ratios': row.aspect_ratios, 'output_count': row.output_count})
+            ids, row_jobs, row_chains, row_rule = plan_multi_image(single, sources, analyses, data_dir)
+            if not row.source_id:
+                rule['text_to_image'] = row_rule.get('text_to_image', False)
+            rule['reference_paths'] = row_rule.get('reference_paths', [])
+            rule['display_reference_paths'] = [sources[ref]['path'] for ref in payload.reference_ids]
+            for index, job in enumerate(row_jobs):
+                options = row_rule['outputs'][job['id']]
+                if sum(other.source_id == row.source_id for other in payload.rows) > 1:
+                    options['filename'] = f"行{row_index:02d}-{options['filename']}"
+                options.update(row_id=row.id, user_prompt=row.prompt,
+                    aspect_ratio=row.aspect_ratios[index % len(row.aspect_ratios)],
+                    creation_index=index // len(row.aspect_ratios) + 1)
+                rule['outputs'][job['id']] = options
+            jobs.extend(row_jobs)
+            for source_id, chain in row_chains.items():
+                chains.setdefault(source_id, []).extend(chain)
+        return list(chains) if payload.source_ids else [], jobs, chains, rule
     if payload.generation_kind == 'video':
         validate_prompt_group_request(payload)
         if not prompt_group or not prompt_group.get('templates'):
@@ -84,6 +109,15 @@ def plan_multi_image(payload: MultiImageRequest, sources: dict, analyses: dict[s
         single = payload.model_copy(update={'mode': 'reference' if remaining else 'shared', 'output_count': 1,
             'source_ids': [source_id], 'reference_file_id': None, 'reference_file_ids': remaining})
         ids, variants, _, rule = plan_multi_image(single, sources, analyses, data_dir)
+        if not payload.source_ids and payload.reference_ids:
+            numbers = '一二三四五'
+            description = '，'.join(
+                f'第{numbers[index]}张输入图是参考图{numbers[index]}'
+                for index in range(len(input_ids))
+            ) + '。'
+            for variant in variants:
+                canvas_instruction = variant['prompt'][variant['prompt'].rfind('\n输出画布比例为 '):]
+                variant['prompt'] = description + '\n请根据以下用户要求创作：\n' + payload.prompt.strip() + canvas_instruction
         variant_outputs = rule['outputs']
         rule['outputs'] = {}
         jobs = []

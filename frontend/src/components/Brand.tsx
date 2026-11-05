@@ -1,7 +1,7 @@
 const logoUrl = new URL('../assets/qingyou_logo.png', import.meta.url).href
 const titleUrl = new URL('../assets/qingyou_title.png', import.meta.url).href
 
-export function Brand({ subtitle = 'AI 生图', responsive = false }: { subtitle?: string; responsive?: boolean }) {
+export function Brand({ subtitle = '', responsive = false }: { subtitle?: string; responsive?: boolean }) {
   return <span className={`brand-identity${responsive ? ' brand-responsive' : ''}`}>
     <span className="brand-title-image"><img src={titleUrl} alt="青柚" /></span>
     {responsive && <img className="brand-mobile-icon" src={logoUrl} alt="青柚" width={36} height={36} />}

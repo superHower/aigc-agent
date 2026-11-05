@@ -13,6 +13,32 @@ from tests.test_v4_credits import ledger
 from tests.test_v4_migrations import postgres_store
 
 
+def test_whole_row_retry_charges_each_image_and_rejects_insufficient_balance(ledger, tmp_path):
+    from backend.models.schemas import CreationRow
+    from backend.services.refinement import prepare_row
+    original = dict(id='original', source_id='', step='custom_free_1_original', prompt='old',
+                    mask_path='', input_path='', status='done')
+    rule = {'multi_image': True, 'text_to_image': True, 'outputs': {'original': {'row_id': 'row'}}}
+    ledger.create_batch('row_task', [], rule, [original], owner_id='user')
+    with ledger.transaction() as db:
+        db.execute("UPDATE tasks SET status='completed',billable=1 WHERE id='row_task'")
+    row = CreationRow(id='row', prompt='new', aspect_ratios=['1:1', '9:16'], output_count=1)
+    assert prepare_row(ledger, 'row_task', row, 'row-paid', tmp_path)
+    assert not prepare_row(ledger, 'row_task', row, 'row-paid', tmp_path)
+    balance = credits.balance(ledger, 'user')
+    assert balance['available'] == 1 and balance['frozen'] == 2
+    new_jobs = ledger.get_jobs('row_task')[1:]
+    for job in new_jobs:
+        ledger.update_job(job['id'], status='done')
+    ledger.finalize_task('row_task')
+    assert credits.balance(ledger, 'user')['frozen'] == 0
+    assert credits.balance(ledger, 'user')['available'] == 1
+    with pytest.raises(HTTPException) as error:
+        prepare_row(ledger, 'row_task', row, 'row-unaffordable', tmp_path)
+    assert error.value.status_code == 402
+    assert len(ledger.get_jobs('row_task')) == 3
+
+
 def test_retry_keeps_task_and_other_results_and_uses_original_image(ledger, tmp_path):
     source = tmp_path / 'source.png'
     Image.new('RGB', (20, 10), 'red').save(source)

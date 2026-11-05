@@ -54,6 +54,7 @@ from backend.models.schemas import (
     RetryRequest,
     RefineRequest,
     MultiImageRequest,
+    CreationRow,
 )
 from backend.services.file_storage import save_source, validate_image_bytes
 from backend.services.image_editor import ImageEditor
@@ -63,6 +64,7 @@ from backend.services.analyzer import Analyzer
 from backend.services.ocr_service import OCRService
 from backend.services.prompt_builder import PromptContext, PromptType, build_prompt
 from backend.services.mask_generator import create_background_mask, create_mask
+from backend.services.user_prompt import job_user_prompt
 from backend.services.compositor import CompositeError, compose_images
 from backend.services.multi_image import plan_multi_image, safe_stem
 
@@ -498,6 +500,8 @@ async def generation_preview(payload: MultiImageRequest, request: Request):
     for file_id in ids:
         require_file(request, file_id, purposes={'source', 'output', 'composite'})
     count = (payload.output_count if payload.mode == 'free' else len(prompt_group['templates']) if prompt_group else len(payload.source_ids)) * (1 if payload.generation_kind == 'video' else len(payload.aspect_ratios))
+    if payload.rows:
+        count = sum(row.output_count * len(row.aspect_ratios) for row in payload.rows)
     user = current_user(request)
     available = credits.balance(state(request).store, user['id'])['available']
     with state(request).store.transaction() as db:
@@ -629,10 +633,13 @@ def task_view(request: Request, task_id: str) -> TaskView:
         )
         views.append(
             JobView(
+                row_id=rule.get('outputs', {}).get(job['id'], {}).get('row_id'),
+                aspect_ratio=rule.get('outputs', {}).get(job['id'], {}).get('aspect_ratio'),
+                creation_index=rule.get('outputs', {}).get(job['id'], {}).get('creation_index'),
                 media_type=rule.get('generation_kind', 'image'),
                 source_filename=source_files[job["source_id"]]["original_name"] if job["source_id"] in source_files else None,
                 prompt=job["prompt"],
-                user_prompt=rule.get("user_prompt", ""),
+                user_prompt=rule.get('outputs', {}).get(job['id'], {}).get('user_prompt', job_user_prompt(rule, job)),
                 reference_urls=[] if rule.get("outputs", {}).get(job["id"], {}).get("refinement") else reference_urls,
                 duration_seconds=durations.get(job['id']),
                 id=job["id"], task_id=job["task_id"], source_id=job["source_id"],
@@ -665,7 +672,8 @@ def task_view(request: Request, task_id: str) -> TaskView:
     with current.store.transaction() as db:
         retry_limit = risk_settings(db, task['owner_id'])['risk_retry_limit']
     return TaskView(
-        user_prompt=rule.get("user_prompt", ""),
+        workspace=rule.get('workspace'),
+        user_prompt=rule.get("user_prompt", next((view.user_prompt for view in views if view.user_prompt), "")),
         auto_retry_limit=retry_limit,
         media_type=rule.get('generation_kind', 'image'),
         mode=rule.get("mode") if rule.get("mode") in {"shared", "reference", "prompt_group", "free"} else (
@@ -766,6 +774,20 @@ async def retry_task(task_id: str, payload: RetryRequest, request: Request):
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {"task_id": task_id, "status": "queued"}
+
+
+@app.post('/api/task/{task_id}/rows/rerun')
+async def rerun_creation_row(task_id: str, payload: CreationRow, request: Request):
+    from backend.services.refinement import prepare_row
+    current = state(request)
+    require_task(request, task_id)
+    created = prepare_row(current.store, task_id, payload, credits.require_key(request), current.settings.data_dir)
+    if created:
+        chains = {}
+        for job in current.store.get_jobs(task_id):
+            chains.setdefault(job['source_id'], []).append(dict(job))
+        await current.manager.create_batch(task_id, chains, json.loads(current.store.get_task(task_id)['edit_rule']))
+    return {'task_id': task_id}
 
 
 @app.post('/api/task/{task_id}/jobs/{job_id}/refine')

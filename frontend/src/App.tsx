@@ -1,7 +1,6 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { Workspace } from './pages/Workspace'
 import { Tasks } from './pages/Tasks'
-import { TaskDetail } from './pages/TaskDetail'
 import type { ReactNode } from 'react'
 import { Prompts } from './pages/Prompts'
 import { Channels } from './pages/Channels'
@@ -58,7 +57,7 @@ export function App() {
         </Route>
         <Route element={<RequireAuth admin />}><Route path="/admin/packages" element={<Packages />} /></Route>
         <Route path="/tasks" element={<Tasks />} />
-        <Route path="/tasks/:id" element={<TaskDetail />} />
+        <Route path="/tasks/:id" element={<Workspace />} />
         <Route path="/composite" element={<Navigate to="/" replace />} />
         <Route path="/prompts" element={<Prompts />} />
         <Route element={<RequireAuth admin />}><Route path="/channels" element={<Channels />} /></Route>

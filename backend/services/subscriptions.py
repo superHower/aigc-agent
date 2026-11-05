@@ -92,9 +92,11 @@ def check_processing_limit(db, user_id, payload):
     if payload.mode not in ('shared', 'reference', 'free'):
         return
     limit = processing_limit(db, user_id)
-    quantity = payload.output_count if payload.mode == 'free' else len(payload.source_ids)
+    quantity = (payload.output_count if payload.mode == 'free' else len(payload.source_ids)) * len(payload.aspect_ratios)
+    if payload.rows:
+        quantity = sum(row.output_count * len(row.aspect_ratios) for row in payload.rows)
     if quantity > limit:
-        raise HTTPException(422, f'当前套餐最大处理数为 {limit}，请减少创作数量或待处理图片数量')
+        raise HTTPException(422, f'当前套餐最大处理数为 {limit} 张，本次预计生成 {quantity} 张，请减少比例、创作数量或步骤行数')
 
 
 def check_daily(db, user_id, amount):

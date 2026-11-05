@@ -211,6 +211,20 @@ def test_plan_processing_limit_configuration_and_enforcement(setup):
     assert admin.put('/api/admin/membership-plans/ordinary', json=payload).status_code == 200
     for invalid in [0, -1, 1.5, True, '3']:
         assert admin.put('/api/admin/membership-plans/ordinary', json={**payload, 'max_processing_count': invalid}).status_code == 422
+    row_request = {'mode': 'shared', 'source_ids': ['a', 'b'], 'rows': [
+        {'id': 'a', 'source_id': 'a', 'prompt': 'test', 'aspect_ratios': ['original'], 'output_count': 2},
+        {'id': 'b', 'source_id': 'b', 'prompt': 'test', 'aspect_ratios': ['original'], 'output_count': 1}]}
+    for endpoint in ['/api/generate/preview', '/api/generate/multi-image']:
+        response = user.post(endpoint, json=row_request, headers={'Idempotency-Key': 'row-limit'})
+        assert response.status_code == 422
+        assert '最大处理数为 2' in response.json()['detail']
+        # Counts alone fit (1 + 1), but two ratios make the total three images.
+        multi_ratio_rows = {**row_request, 'rows': [
+            {**row_request['rows'][0], 'output_count': 1, 'aspect_ratios': ['original', '1:1']},
+            row_request['rows'][1]]}
+        response = user.post(endpoint, json=multi_ratio_rows, headers={'Idempotency-Key': 'row-ratio-limit'})
+        assert response.status_code == 422
+        assert '本次预计生成 3 张' in response.json()['detail']
     for mode in ['shared', 'reference', 'free']:
         request = {'mode': mode, 'source_ids': ['a', 'b', 'c'] if mode != 'free' else ['a'], 'prompt': 'test'}
         if mode == 'free':
@@ -232,6 +246,10 @@ def test_plan_processing_limit_configuration_and_enforcement(setup):
         for mode in ['shared', 'reference', 'free']:
             valid = MultiImageRequest(source_ids=['a'] if mode == 'free' else ['a', 'b', 'c', 'd'], mode=mode, prompt='test', output_count=4 if mode == 'free' else 1)
             subscriptions.check_processing_limit(db, ident, valid)
+        # Only the effective rows count, even if the global default is much larger.
+        valid = MultiImageRequest(source_ids=['a'], output_count=10000, rows=[
+            {'id': 'a', 'source_id': 'a', 'prompt': 'test', 'aspect_ratios': ['original', '1:1'], 'output_count': 2}])
+        subscriptions.check_processing_limit(db, ident, valid)
 
 
 def test_risk_settings_are_global_and_live(setup):

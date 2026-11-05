@@ -158,7 +158,24 @@ class BatchRequest(BaseModel):
         return value
 
 
+class CreationRow(BaseModel):
+    model_config = {'extra': 'forbid'}
+    id: str = Field(min_length=1, max_length=100)
+    source_id: str = ''
+    prompt: str = Field(min_length=1, max_length=32000)
+    aspect_ratios: list[Literal['original', '1:1', '3:4', '4:3', '9:16', '16:9']] = Field(min_length=1, max_length=6)
+    output_count: int = Field(default=1, ge=1, strict=True)
+    overridden_fields: list[Literal['prompt', 'aspect_ratios', 'output_count']] = Field(default_factory=list)
+
+    @model_validator(mode='after')
+    def validate_settings(self):
+        if not self.prompt.strip() or '（已移除的参考图）' in self.prompt or len(set(self.aspect_ratios)) != len(self.aspect_ratios):
+            raise ValueError('请填写提示词并选择不重复的比例')
+        return self
+
+
 class MultiImageRequest(BaseModel):
+    rows: list[CreationRow] = Field(default_factory=list)
     model_config = {"extra": "forbid"}
     source_ids: list[str] = Field(default_factory=list)
     mode: Literal["shared", "reference", "prompt_group", "free"] = "shared"
@@ -197,6 +214,21 @@ class MultiImageRequest(BaseModel):
 
     @model_validator(mode='after')
     def validate_free_creation(self):
+        if self.rows:
+            if self.mode not in ('shared', 'reference', 'free') or self.generation_kind != 'image' or self.ocr_enabled:
+                raise ValueError('逐行创作仅支持图片创作')
+            if self.prompt_group_id or self.per_source_overrides or self.reference_component.strip():
+                raise ValueError('逐行创作不能混用旧版编辑参数')
+            if bool(self.source_ids) == (self.mode == 'free'):
+                raise ValueError('创作模式与待处理图片不一致')
+            if len({row.id for row in self.rows}) != len(self.rows):
+                raise ValueError('创作行不能重复')
+            row_sources = [row.source_id for row in self.rows if row.source_id]
+            if set(row_sources) != set(self.source_ids):
+                raise ValueError('创作行与待处理图片不一致')
+            if row_sources and any(not row.source_id for row in self.rows):
+                raise ValueError('待处理图片不能与自由创作混合')
+            return self
         if self.mode != 'free':
             if not self.source_ids:
                 raise ValueError('请上传待处理图片')
@@ -276,6 +308,9 @@ class RefineRequest(BaseModel):
 
 
 class JobView(BaseModel):
+    row_id: str | None = None
+    aspect_ratio: str | None = None
+    creation_index: int | None = None
     user_prompt: str = ""
     media_type: Literal['image', 'video'] = 'image'
     source_filename: str | None = None
@@ -301,6 +336,7 @@ class JobView(BaseModel):
 
 
 class TaskView(BaseModel):
+    workspace: dict[str, Any] | None = None
     user_prompt: str = ""
     media_type: Literal['image', 'video'] = 'image'
     mode: Literal["shared", "reference", "prompt_group", "free"] | None = None

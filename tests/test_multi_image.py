@@ -110,6 +110,7 @@ def test_multiple_references_order_and_user_prompt(tmp_path, count):
     _, jobs, _, rule = plan_multi_image(payload, sources, {}, tmp_path)
     assert rule['reference_paths'] == [sources[ref]['path'] for ref in references]
     assert rule['user_prompt'] == payload.prompt
+
     numbers = '一二三四五六'
     for job in jobs:
         if count == 1:
@@ -135,6 +136,59 @@ def test_free_creation_with_five_references(tmp_path):
     assert rule['reference_paths'] == [sources[ref]['path'] for ref in list(sources)[1:]]
     assert rule['display_reference_paths'] == [source['path'] for source in sources.values()]
     assert rule['user_prompt'] == payload.prompt
+    assert all('第一张输入图是参考图一' in job['prompt'] for job in jobs)
+    assert all('第五张输入图是参考图五' in job['prompt'] for job in jobs)
+
+
+def test_workspace_rows_snapshot_and_independent_settings(tmp_path):
+    sources = make_sources(tmp_path, 3)
+    rows = [dict(id='a', source_id='src_1', prompt='第一张独立要求', aspect_ratios=['original', '9:16'], output_count=2),
+            dict(id='b', source_id='src_2', prompt='第二张独立要求', aspect_ratios=['1:1'], output_count=3)]
+    payload = MultiImageRequest(mode='reference', source_ids=['src_1', 'src_2'], reference_file_ids=['src_3'], rows=rows)
+    ids, jobs, chains, rule = plan_multi_image(payload, sources, {}, tmp_path)
+    assert ids == ['src_1', 'src_2']
+    assert len(jobs) == 7 and [len(chain) for chain in chains.values()] == [4, 3]
+    assert rule['workspace']['rows'][0]['prompt'] == rows[0]['prompt']
+    assert rule['reference_paths'] == [sources['src_3']['path']]
+    assert len({options['filename'] for options in rule['outputs'].values()}) == 7
+    for job in jobs:
+        options = rule['outputs'][job['id']]
+        expected = rows[0] if options['row_id'] == 'a' else rows[1]
+        assert options['user_prompt'] == expected['prompt']
+        assert expected['prompt'] in job['prompt']
+        assert options['aspect_ratio'] in expected['aspect_ratios']
+        assert 1 <= options['creation_index'] <= expected['output_count']
+
+
+def test_workspace_copied_rows_can_share_source(tmp_path):
+    sources = make_sources(tmp_path, 1)
+    rows = [dict(id='a', source_id='src_1', prompt='第一种处理', aspect_ratios=['original'], output_count=1),
+            dict(id='b', source_id='src_1', prompt='第二种处理', aspect_ratios=['1:1'], output_count=1)]
+    payload = MultiImageRequest(mode='shared', source_ids=['src_1'], rows=rows)
+    _, jobs, chains, rule = plan_multi_image(payload, sources, {}, tmp_path)
+    assert len(jobs) == 2 and len(chains['src_1']) == 2
+    assert [rule['outputs'][job['id']]['row_id'] for job in jobs] == ['a', 'b']
+    assert len({options['filename'] for options in rule['outputs'].values()}) == 2
+
+
+def test_workspace_copied_free_rows(tmp_path):
+    rows = [dict(id=ident, source_id='', prompt=ident, aspect_ratios=['original'], output_count=1) for ident in ['a', 'b']]
+    payload = MultiImageRequest(mode='free', rows=rows)
+    _, jobs, chains, rule = plan_multi_image(payload, {}, {}, tmp_path)
+    assert len(jobs) == 2 and len(chains['']) == 2
+    assert rule['text_to_image']
+    assert len({options['filename'] for options in rule['outputs'].values()}) == 2
+
+
+@pytest.mark.parametrize('update', [
+    {'prompt': ' '}, {'aspect_ratios': []}, {'aspect_ratios': ['1:1', '1:1']},
+    {'output_count': 0}, {'output_count': 1.5}, {'source_id': 'other'},
+    {'prompt': '使用（已移除的参考图）'},
+])
+def test_workspace_invalid_rows(update):
+    row = dict(id='a', source_id='src_1', prompt='编辑', aspect_ratios=['original'], output_count=1)
+    with pytest.raises(ValueError):
+        MultiImageRequest(source_ids=['src_1'], rows=[{**row, **update}])
 
 
 def test_fit_output_does_not_stretch(tmp_path):
@@ -462,6 +516,31 @@ def test_api_without_ocr_and_zip_order(tmp_path, monkeypatch):
     assert all(job['reference_urls'] == ['/api/files/src_2', '/api/files/src_1'] for job in multi_detail['jobs'])
     history = client.get('/api/tasks').json()['items']
     assert next(task for task in history if task['id'] == multi_detail['id'])['user_prompt'] == '组合背景'
+
+    row_payload = {'mode': 'reference', 'source_ids': ['src_1', 'src_2'], 'reference_file_ids': ['src_3'],
+        'prompt': '全局默认', 'output_count': 2, 'rows': [
+            {'id': 'row-a', 'source_id': 'src_1', 'prompt': '独立要求 A', 'aspect_ratios': ['1:1', '9:16'], 'output_count': 2, 'overridden_fields': ['prompt']},
+            {'id': 'row-b', 'source_id': 'src_2', 'prompt': '独立要求 B', 'aspect_ratios': ['original'], 'output_count': 1}]}
+    assert client.post('/api/generate/preview', json=row_payload).json()['images'] == 5
+    response = client.post('/api/generate/multi-image', json=row_payload)
+    assert response.status_code == 200, response.text
+    row_detail = client.get(f"/api/task/{response.json()['task_id']}").json()
+    assert row_detail['workspace']['rows'] == [{**row, 'overridden_fields': row.get('overridden_fields', [])} for row in row_payload['rows']]
+    assert row_detail['workspace']['output_count'] == 2
+    assert len(row_detail['jobs']) == 5
+    assert [job['user_prompt'] for job in row_detail['jobs']] == ['独立要求 A'] * 4 + ['独立要求 B']
+    assert [job['row_id'] for job in row_detail['jobs']] == ['row-a'] * 4 + ['row-b']
+    rerun_row = {**row_payload['rows'][0], 'prompt': '整行重新生成'}
+    rerun_url = f"/api/task/{row_detail['id']}/rows/rerun"
+    for _ in range(2):
+        response = client.post(rerun_url, json=rerun_row, headers={'Idempotency-Key': 'whole-row-retry'})
+        assert response.status_code == 200, response.text
+    after = client.get(f"/api/task/{row_detail['id']}").json()
+    assert len(after['jobs']) == 9
+    assert len([job for job in after['jobs'] if job['row_id'] == 'row-b']) == 1
+    assert all(job['user_prompt'] == '整行重新生成' for job in after['jobs'][-4:])
+    assert [job['aspect_ratio'] for job in after['jobs'][-4:]] == ['1:1', '9:16', '1:1', '9:16']
+    assert all(job['status'] == 'done' for job in after['jobs'][:5])
 
     free_payload = {'source_ids': ['src_1'], 'mode': 'free', 'prompt': '自由设计', 'output_count': 50}
     preview = client.post('/api/generate/preview', json=free_payload)

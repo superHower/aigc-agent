@@ -3,7 +3,8 @@ import { InboxOutlined } from '@ant-design/icons'
 import type { UploadProps } from 'antd'
 import type { UploadedFile } from '../api/client'
 
-export function WorkspaceUpload({ title, files, limit, uploadProps, onRemove, onSelect, selectedId }: {
+export function WorkspaceUpload({ title, files, limit, uploadProps, onRemove, onSelect, selectedId, numbered, compact }: {
+  numbered?: boolean; compact?: boolean;
   title: string; files: UploadedFile[]; limit: number; uploadProps: UploadProps;
   onRemove: (id: string) => void; onSelect?: (id: string) => void; selectedId?: string;
 }) {
@@ -14,8 +15,9 @@ export function WorkspaceUpload({ title, files, limit, uploadProps, onRemove, on
       <p className="ant-upload-text">{limit === 1 && files.length ? '点击或拖入图片以替换' : unlimited ? '拖入或选择图片' : `拖入或选择图片，最多 ${limit} 张`}</p>
       <p className="ant-upload-hint">PNG、JPG、WebP{limit > 1 ? ' · 按文件名自然排序' : ''}</p>
     </Upload.Dragger>
-    <div className={limit === 1 ? 'workspace-single-image' : 'workspace-upload-grid'}>
-      {files.map(file => <div className={`uploaded-item-wrap${selectedId === file.file_id ? ' uploaded-item-active' : ''}`} key={file.file_id}>
+    <div className={compact ? 'workspace-upload-compact' : numbered ? 'workspace-reference-list' : limit === 1 ? 'workspace-single-image' : 'workspace-upload-grid'}>
+      {files.map((file, index) => <div className={`uploaded-item-wrap${selectedId === file.file_id ? ' uploaded-item-active' : ''}`} key={file.file_id}>
+        {numbered && <strong>参考图{'一二三四五'[index]}</strong>}
         <Image src={file.url} alt={file.filename} />
         <button type="button" className="workspace-upload-filename" onClick={() => onSelect?.(file.file_id)} title={file.filename}>{file.filename}</button>
         <Popconfirm title="移除这张图片？" description="" onConfirm={() => onRemove(file.file_id)} okText="移除" cancelText="取消" disabled={uploadProps.disabled}>
