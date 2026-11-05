@@ -536,11 +536,24 @@ def test_api_without_ocr_and_zip_order(tmp_path, monkeypatch):
         response = client.post(rerun_url, json=rerun_row, headers={'Idempotency-Key': 'whole-row-retry'})
         assert response.status_code == 200, response.text
     after = client.get(f"/api/task/{row_detail['id']}").json()
-    assert len(after['jobs']) == 9
+    assert len(after['jobs']) == after['total_jobs'] == after['completed_jobs'] == 5
+    assert after['status'] == 'completed'
+    old_ids = {job['id'] for job in row_detail['jobs'] if job['row_id'] == 'row-a'}
+    assert not old_ids.intersection(job['id'] for job in after['jobs'])
     assert len([job for job in after['jobs'] if job['row_id'] == 'row-b']) == 1
     assert all(job['user_prompt'] == '整行重新生成' for job in after['jobs'][-4:])
     assert [job['aspect_ratio'] for job in after['jobs'][-4:]] == ['1:1', '9:16', '1:1', '9:16']
     assert all(job['status'] == 'done' for job in after['jobs'][:5])
+    # A second paid round replaces every previous generation, preserving the other row.
+    response = client.post(rerun_url, json=rerun_row, headers={'Idempotency-Key': 'whole-row-retry-again'})
+    assert response.status_code == 200, response.text
+    latest = client.get(f"/api/task/{row_detail['id']}").json()
+    assert latest['total_jobs'] == latest['completed_jobs'] == 5
+    assert [job for job in latest['jobs'] if job['row_id'] == 'row-b'] == [job for job in after['jobs'] if job['row_id'] == 'row-b']
+    previous_ids = {job['id'] for job in after['jobs'] if job['row_id'] == 'row-a'}
+    assert not previous_ids.intersection(job['id'] for job in latest['jobs'])
+    with ZipFile(io.BytesIO(client.get(f"/api/task/{row_detail['id']}/download").content)) as archive:
+        assert archive.namelist() == [job['output_filename'] for job in latest['jobs']]
 
     free_payload = {'source_ids': ['src_1'], 'mode': 'free', 'prompt': '自由设计', 'output_count': 50}
     preview = client.post('/api/generate/preview', json=free_payload)

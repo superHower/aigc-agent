@@ -167,16 +167,13 @@ def retry(store, user_id, task_id, job_id, key):
         if task['status'] not in ('completed', 'partial_failed', 'failed', 'cancelled'):
             raise HTTPException(409, '任务尚未结束，请等待自动重试完成')
         jobs = db.execute('SELECT * FROM jobs WHERE task_id=? ORDER BY sequence,id', (task_id,)).fetchall()
-        selected = [j for j in jobs if j['status'] in ('failed', 'cancelled') and (not job_id or j['id'] == job_id)]
+        rule = json.loads(task['edit_rule'])
+        selected = [j for j in jobs if j['status'] in ('failed', 'cancelled') and (not job_id or j['id'] == job_id)
+                    and not rule.get('outputs', {}).get(j['id'], {}).get('superseded')]
         if not selected:
             raise HTTPException(409, '没有可重试的失败或取消图片')
-        from backend.services.subscriptions import risk_settings
-        retry_limit = risk_settings(db, user_id)['risk_retry_limit']
-        if retry_limit > 0:
-            for job in selected:
-                rounds = db.execute('SELECT COALESCE(MAX(round),0) FROM credit_reservations WHERE job_id=?', (job['id'],)).fetchone()[0]
-                if rounds > retry_limit:
-                    raise HTTPException(409, '已达到失败重试风控上限')
+        # Explicit retries are new paid rounds. Only automatic retries consume
+        # the risk_retry_limit budget (TaskStore.prepare_auto_retry).
         # Normal users only use the multi-image path with no paid OCR edits.
         if not task['billable']:
             raise HTTPException(403, '历史任务不支持此计费入口')

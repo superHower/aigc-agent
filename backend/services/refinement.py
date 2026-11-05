@@ -1,4 +1,4 @@
-"""Retry a completed image step from its original source, retaining outputs."""
+"""Retry image steps from their original source."""
 import json
 from pathlib import Path
 from uuid import uuid4
@@ -12,7 +12,7 @@ from backend.services.mask_generator import create_mask
 
 
 def prepare_row(store, task_id, row, key, data_dir):
-    """Append all outputs for one creation row, keeping previous results."""
+    """Replace a creation row's visible results, retaining its billing history."""
     from backend.models.schemas import MultiImageRequest
     from backend.services.multi_image import plan_multi_image
     from backend.services.subscriptions import check_processing_limit
@@ -29,10 +29,11 @@ def prepare_row(store, task_id, row, key, data_dir):
             raise HTTPException(422, '此任务不支持整行图片重试')
         originals = db.execute('SELECT * FROM jobs WHERE task_id=?', (task_id,)).fetchall()
         outputs = rule.get('outputs', {})
-        if not any(job['source_id'] == row.source_id and (
+        replaced = [job for job in originals if job['source_id'] == row.source_id and (
             outputs.get(job['id'], {}).get('row_id') == row.id or
             (not outputs.get(job['id'], {}).get('row_id') and row.id == (job['source_id'] or 'free'))
-        ) for job in originals):
+        )]
+        if not replaced:
             raise HTTPException(422, '只能重试此任务已有的步骤')
         paths = rule.get('display_reference_paths', rule.get('reference_paths', []))
         files = {file['id']: dict(file) for file in db.execute('SELECT * FROM files').fetchall()
@@ -63,6 +64,8 @@ def prepare_row(store, task_id, row, key, data_dir):
         job_ids = [job['id'] for job in jobs]
         if task['billable']:
             credits.reserve(db, task['owner_id'], job_ids)
+        for job in replaced:
+            rule.setdefault('outputs', {}).setdefault(job['id'], {})['superseded'] = True
         rule['execution_job_ids'] = job_ids
         db.execute("UPDATE tasks SET status='queued',error=NULL,auto_retry_count=0,edit_rule=?,updated_at=? WHERE id=?", (json.dumps(rule), now, task_id))
         credits.record_request(db, task['owner_id'], 'row_rerun', key, digest, task_id)

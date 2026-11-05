@@ -143,6 +143,14 @@ export function Workspace() {
     } catch (reason) { message.error(promptError(reason)) } finally { setSubmitting(false) }
   }
   const action = async (fn: () => Promise<unknown>) => { try { await fn(); refresh() } catch (reason) { message.error(promptError(reason)) } }
+  const retryFailed = () => {
+    if (!task) return
+    const amount = task.jobs.filter(job => ['failed', 'cancelled'].includes(job.status)).length
+    Modal.confirm({ title: '付费重试所有失败步骤', content: `重新提交 ${amount} 张失败或取消的图片。${isAdmin ? '' : `预计消耗 ${amount * cost} 积分。`}本次付费重试不受自动失败重试上限限制。`,
+      okText: '确认重试', cancelText: '取消', onOk: async () => {
+        try { await retryTask(task.id); refresh() } catch (reason) { message.error(promptError(reason)); throw reason }
+      } })
+  }
   const rerunRow = (row: Row) => {
     if (!row.prompt.trim() || row.prompt.includes('（已移除的参考图）') || !row.aspect_ratios.length || !Number.isInteger(row.output_count) || row.output_count < 1) {
       message.warning('请检查此步骤的提示词、比例和数量'); return
@@ -150,7 +158,7 @@ export function Workspace() {
     const amount = row.aspect_ratios.length * row.output_count
     if (!isAdmin && amount > limit) { message.warning(`此步骤预计生成 ${amount} 张，超过套餐上限 ${limit} 张`); return }
     const key = idempotencyKey()
-    Modal.confirm({ title: '重试整个步骤', content: `按此行当前提示词、${row.aspect_ratios.length} 种比例和每种 ${row.output_count} 张，重新生成共 ${amount} 张图片。使用本任务原参考图，原结果保留。${isAdmin ? '' : `预计消耗 ${amount * cost} 积分。`}`,
+    Modal.confirm({ title: '重试整个步骤', content: `按此行当前提示词、${row.aspect_ratios.length} 种比例和每种 ${row.output_count} 张，重新生成共 ${amount} 张图片。使用本任务原参考图，提交成功后替换此步骤的全部原结果，展示与 ZIP 下载只包含新结果。${isAdmin ? '' : `预计消耗 ${amount * cost} 积分。`}`,
       okText: '重试此步骤', cancelText: '取消', onOk: async () => {
         try {
           await api.post(`/task/${task!.id}/rows/rerun`, { id: row.id, source_id: row.source_id, prompt: row.prompt, aspect_ratios: row.aspect_ratios, output_count: row.output_count }, { headers: { 'Idempotency-Key': key } })
@@ -174,7 +182,7 @@ export function Workspace() {
         {id && !task && !error && <Typography.Text>正在加载任务…</Typography.Text>}
         {task && <><Space wrap><Tag>{task.status}</Tag><Typography.Text>成功 {task.completed_jobs}/{task.total_jobs} · 失败 {task.failed_jobs} · 取消 {task.cancelled_jobs}</Typography.Text><Typography.Text>执行中 {task.jobs.filter(job => job.status === 'processing').length} · 排队 {task.jobs.filter(job => job.status === 'pending').length}</Typography.Text><Typography.Text>自动重试 {task.auto_retry_count ?? 0}/{task.auto_retry_limit === 0 ? '不限' : task.auto_retry_limit ?? 3} · 并发上限 {task.max_concurrency}</Typography.Text><Typography.Text>已扣 {task.credit_summary?.settled ?? 0} 积分</Typography.Text></Space>
           <Progress percent={Math.round(task.progress * 100)} status={task.failed_jobs ? 'exception' : active ? 'active' : 'normal'} />
-          <Space wrap><Button disabled={!active} danger onClick={() => void action(() => cancelTask(task.id))}>取消任务</Button><Button disabled={active || !task.failed_jobs} onClick={() => void action(() => retryTask(task.id))}>重试失败步骤</Button><Button href={`/api/task/${task.id}/download`} disabled={!task.completed_jobs}>下载结果 ZIP</Button></Space>
+          <Space wrap><Button disabled={!active} danger onClick={() => void action(() => cancelTask(task.id))}>取消任务</Button><Button disabled={active || !task.failed_jobs} onClick={retryFailed}>重试所有失败步骤</Button><Button href={`/api/task/${task.id}/download`} disabled={!task.completed_jobs}>下载结果 ZIP</Button></Space>
           {!isAdmin && <FrozenCreditsNotice amount={task.credit_summary?.frozen ?? 0} abnormal={!active} taskId={task.id} />}
           {dirty && <Alert type="info" message="修改用于下一次创作；下方已有结果仍属于本次提交的设置。" />}
           {!task.workspace && <Alert type="info" message="此历史任务未保存完整工作台配置。可恢复的内容已载入；缺失的比例或数量使用默认值，请在再次创作前核对。" />}

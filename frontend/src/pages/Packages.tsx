@@ -25,7 +25,7 @@ export function Packages() {
       <Typography.Paragraph type="secondary">统一作用于所有账号，保存后立即生效。0 表示关闭对应风控。日消耗按 UTC 自然日统计，包含任务预留积分；并发仍受系统及渠道容量约束。</Typography.Paragraph>
       {riskSaved && <Alert type="success" message="全局风控设置已保存" showIcon />}
       <Form form={riskForm} layout="vertical" onValuesChange={() => setRiskSaved(false)} onFinish={async values => { try { setRiskBusy(true); await api.put('/admin/risk-settings', values); setError(''); setRiskSaved(true) } catch (e) { setError(promptError(e)) } finally { setRiskBusy(false) } }}>
-        {([['risk_daily_limit', '单账号日消耗积分上限', 100000000], ['risk_concurrency', '单账号并发上限', 100], ['risk_retry_limit', '失败重试上限', 100]] as const).map(([name, label, maximum]) => <Form.Item key={name} name={name} label={label} rules={[{ required: true }, { type: 'integer', min: 0, max: maximum }]}><InputNumber min={0} max={maximum} precision={0} /></Form.Item>)}
+        {([['risk_daily_limit', '单账号日消耗积分上限', 100000000], ['risk_concurrency', '单账号并发上限', 100], ['risk_retry_limit', '失败自动重试上限', 100]] as const).map(([name, label, maximum]) => <Form.Item key={name} name={name} label={label} rules={[{ required: true }, { type: 'integer', min: 0, max: maximum }]}><InputNumber min={0} max={maximum} precision={0} /></Form.Item>)}
         <Button type="primary" htmlType="submit" loading={riskBusy}>保存全局风控</Button>
       </Form>
     </Card>

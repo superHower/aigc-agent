@@ -281,7 +281,7 @@ def test_risk_settings_are_global_and_live(setup):
     assert admin.get('/api/admin/risk-settings').status_code == 200
 
 
-def test_plan_retry_limits_apply_to_automatic_and_manual_retries(setup):
+def test_risk_retry_limit_only_applies_to_free_automatic_retries(setup):
     store, admin, user, ident = setup
     with store.transaction() as db:
         credits.begin(db)
@@ -290,7 +290,12 @@ def test_plan_retry_limits_apply_to_automatic_and_manual_retries(setup):
     create(store, 'limited', 1)
     store.set_task_status('limited', 'running')
     store.update_job('limited_0', status='failed')
+    initial_balance = credits.balance(store, 'user')
     assert store.prepare_auto_retry('limited')
+    assert credits.balance(store, 'user')['available'] == initial_balance['available']
+    assert credits.balance(store, 'user')['frozen'] == initial_balance['frozen']
+    with store.transaction() as db:
+        assert db.execute("SELECT COUNT(*) FROM credit_reservations WHERE job_id='limited_0'").fetchone()[0] == 1
     store.update_job('limited_0', status='failed')
     assert not store.prepare_auto_retry('limited')
     store.finalize_task('limited')
@@ -298,8 +303,13 @@ def test_plan_retry_limits_apply_to_automatic_and_manual_retries(setup):
     store.set_task_status('limited', 'running')
     store.update_job('limited_0', status='failed')
     store.finalize_task('limited')
-    with pytest.raises(HTTPException, match='失败重试风控上限'):
-        credits.retry(store, 'user', 'limited', None, 'manual-retry-2')
+    assert credits.retry(store, 'user', 'limited', None, 'manual-retry-2')
+    with store.transaction() as db:
+        assert db.execute("SELECT COUNT(*) FROM credit_reservations WHERE job_id='limited_0'").fetchone()[0] == 3
+    assert credits.balance(store, 'user')['frozen'] > 0
+    store.set_task_status('limited', 'running')
+    store.update_job('limited_0', status='failed')
+    store.finalize_task('limited')
     with store.transaction() as db:
         db.execute("UPDATE system_settings SET value='0' WHERE key='risk_retry_limit'")
     assert credits.retry(store, 'user', 'limited', None, 'manual-unlimited')

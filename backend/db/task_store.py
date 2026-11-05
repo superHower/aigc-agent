@@ -319,11 +319,12 @@ class TaskStore:
         from backend.services import credits
         with self._connect() as connection:
             credits.begin(connection)
-            jobs = connection.execute("SELECT status FROM jobs WHERE task_id = ?", (task_id,)).fetchall()
-            task = connection.execute("SELECT status FROM tasks WHERE id = ?", (task_id,)).fetchone()
+            jobs = connection.execute("SELECT id, status FROM jobs WHERE task_id = ?", (task_id,)).fetchall()
+            task = connection.execute("SELECT status, edit_rule FROM tasks WHERE id = ?", (task_id,)).fetchone()
             if task is None:
                 raise ValueError("task not found")
-            statuses = [job["status"] for job in jobs]
+            outputs = json.loads(task['edit_rule']).get('outputs', {})
+            statuses = [job["status"] for job in jobs if not outputs.get(job['id'], {}).get('superseded')]
             if any(status in {"pending", "processing"} for status in statuses):
                 return task["status"]
             if task["status"] == "cancelling" and any(status == "cancelled" for status in statuses):

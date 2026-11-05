@@ -172,7 +172,9 @@ class TaskManager:
         if task_id in self.running_tasks:
             raise ValueError("task is already running")
         jobs = self.store.get_jobs(task_id)
-        selected = [job for job in jobs if job["status"] in {"failed", "cancelled"} and (job_id is None or job["id"] == job_id)]
+        rule = json.loads(task["edit_rule"])
+        selected = [job for job in jobs if job["status"] in {"failed", "cancelled"} and (job_id is None or job["id"] == job_id)
+                    and not rule.get('outputs', {}).get(job['id'], {}).get('superseded')]
         if not selected:
             raise ValueError("job not found")
         if any(job["status"] in {"pending", "processing"} for job in selected):

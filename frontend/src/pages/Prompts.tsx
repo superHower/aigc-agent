@@ -71,8 +71,7 @@ export function Prompts() {
     finally { setImporting(false) }
   }
   return <Layout className="app-shell"><AppHeader /><Layout.Content className="workspace-content">
-    <Card className="panel-card" title="提示词管理" extra={<Space wrap><Button loading={exporting} onClick={() => void exportExcel()}>导出 Excel</Button><Button onClick={() => { setImportError(''); setImportFile(undefined); setImportOpen(true) }}>批量导入</Button><Button onClick={() => setGroupsOpen(true)}>管理提示词组</Button><Button onClick={() => setCategoriesOpen(true)}>管理分类</Button><Button type="primary" onClick={() => { setEditing(undefined); setEditorOpen(true) }}>新建模板</Button></Space>}>
-      <Typography.Paragraph type="secondary">保存常用提示词，在工作台按分类选择模板后直接填入，也可继续修改。</Typography.Paragraph>
+    <Card className="panel-card" title="提示词管理" extra={<Space wrap><Button loading={exporting} onClick={() => void exportExcel()}>导出 Excel</Button><Button onClick={() => { setImportError(''); setImportFile(undefined); setImportOpen(true) }}>批量导入</Button><Button onClick={() => setCategoriesOpen(true)}>管理分类</Button><Button type="primary" onClick={() => { setEditing(undefined); setEditorOpen(true) }}>新建模板</Button></Space>}>
       {library.error && <Alert type="error" message={library.error} action={<Button onClick={() => void library.refresh()}>重试</Button>} />}
       <Space wrap className="option-row">
         <Select aria-label="模板分类" style={{ width: 220 }} value={category} onChange={setCategory} options={categoryOptions(library.categories)} />

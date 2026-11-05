@@ -614,6 +614,7 @@ def task_view(request: Request, task_id: str) -> TaskView:
     jobs = current.store.get_jobs(task_id)
     source_files = current.store.get_files(list({job["source_id"] for job in jobs}))
     rule = json.loads(task["edit_rule"])
+    jobs = [job for job in jobs if not rule.get('outputs', {}).get(job['id'], {}).get('superseded')]
     reference_paths = rule.get("display_reference_paths", rule.get("reference_paths", []))
     reference_urls = []
     if reference_paths:
@@ -727,7 +728,7 @@ async def download_task(task_id: str, request: Request):
     if task is None:
         raise HTTPException(status_code=404, detail="task not found")
     outputs = json.loads(task["edit_rule"]).get("outputs", {})
-    jobs = [job for job in current.store.get_jobs(task_id) if job["status"] == "done" and job["output_path"] and (not outputs or outputs.get(job["id"], {}).get("variant"))]
+    jobs = [job for job in current.store.get_jobs(task_id) if job["status"] == "done" and job["output_path"] and not outputs.get(job['id'], {}).get('superseded') and (not outputs or outputs.get(job["id"], {}).get("variant"))]
     if not jobs:
         raise HTTPException(status_code=409, detail="暂无可下载的生成结果")
 
