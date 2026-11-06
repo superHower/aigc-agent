@@ -20,6 +20,8 @@ def reference_label(index: int) -> str:
 
 
 def selected_references(prompt: str, ids: list[str]) -> list[str]:
+    if '参考图X' in prompt:
+        raise ValueError('请先点击一键参考或替换参考图X占位符')
     names = {reference_label(index): file_id for index, file_id in enumerate(ids)}
     names.update({'参考图' + str(index + 1): file_id for index, file_id in enumerate(ids)})
     selected = []

@@ -65,6 +65,8 @@ def test_selections_and_validation(tmp_path):
         selected_references('参考图一参考图二参考图三参考图四', ids)
     with pytest.raises(ValueError, match='尚未上传'):
         selected_references('参考图一百二十八', ids)
+    with pytest.raises(ValueError, match='占位符'):
+        selected_references('换成参考图X的灯', ids)
     sources = make_sources(tmp_path, 10)
     payload = workspace(sources)
     payload.rows[0].prompt = '仅换背景'

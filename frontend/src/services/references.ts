@@ -12,6 +12,7 @@ export function numberToChinese(value: number): string {
 export const referenceLabel = (index: number) => `参考图${numberToChinese(index + 1)}`
 export const referencePattern = /参考图(?:[零一二三四五六七八九十百千万亿]+|\d+)/g
 export function referenceError(value: string, count: number): string {
+  if (value.includes('参考图X')) return '请先点击一键参考或替换参考图X占位符'
   if (value.includes('（已移除的参考图）')) return '请处理已移除的参考图引用'
   const names = new Map<string, number>()
   for (let i = 0; i < count; i++) { names.set(referenceLabel(i), i); names.set(`参考图${i + 1}`, i) }
@@ -22,4 +23,13 @@ export function referenceError(value: string, count: number): string {
     selected.add(index)
   }
   return selected.size > 3 ? '本步骤最多引用 3 张参考图' : ''
+}
+
+export function expandReferencePrompts(template: string, count: number): string[] {
+  return Array.from({ length: count }, (_, index) => {
+    const prompt = template.replaceAll('参考图X', referenceLabel(index))
+    const error = referenceError(prompt, count)
+    if (error) throw new Error(`步骤 ${index + 1}：${error}`)
+    return prompt
+  })
 }
