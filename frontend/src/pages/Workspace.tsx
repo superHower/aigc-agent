@@ -8,7 +8,7 @@ import { api, cancelTask, generateMultiImage, idempotencyKey, promptError, retry
 import { AppHeader } from '../components/AppHeader'
 import { FrozenCreditsNotice } from '../components/FrozenCreditsNotice'
 import { PromptTemplatePicker } from '../components/PromptTemplatePicker'
-import { ReferencePromptInput, remapReferences } from '../components/ReferencePromptInput'
+import { ReferencePromptInput, remapReferences, referenceLabel, referenceError } from '../components/ReferencePromptInput'
 import { WorkspaceUpload } from '../components/WorkspaceUpload'
 import { useAuth } from '../components/AuthProvider'
 import { useTaskProgress } from '../hooks/useTaskProgress'
@@ -108,7 +108,7 @@ export function Workspace() {
     const ids = snapshot?.source_ids ?? [...new Set(task.jobs.map(job => job.source_id).filter(Boolean))]
     setFiles(ids.map(source => uploaded(source, task.jobs.find(job => job.source_id === source)?.source_filename ?? source)))
     const refIds = snapshot?.reference_file_ids ?? [...new Set(task.jobs.flatMap(job => job.reference_urls ?? []))].map(url => url.split('/').pop()!)
-    setReferences(refIds.map((source, index) => uploaded(source, `参考图${'一二三四五'[index]}`)))
+    setReferences(refIds.map((source, index) => uploaded(source, referenceLabel(index))))
     setPrompt(snapshot?.prompt ?? task.user_prompt ?? '')
     setRatios(snapshot?.aspect_ratios ?? ['original']); setCount(snapshot?.output_count ?? 1)
     const restored: Record<string, Overrides> = {}; const restoredIds: Record<string, string> = {}; const copies: Record<string, string[]> = {}
@@ -133,7 +133,7 @@ export function Workspace() {
     })
   })
   const total = rows.reduce((sum, row) => sum + row.aspect_ratios.length * row.output_count, 0)
-  const valid = rows.every(row => row.prompt.trim() && !row.prompt.includes('（已移除的参考图）') && row.aspect_ratios.length && Number.isInteger(row.output_count) && row.output_count > 0)
+  const valid = rows.every(row => row.prompt.trim() && !referenceError(row.prompt, references.length) && !row.prompt.includes('（已移除的参考图）') && row.aspect_ratios.length && Number.isInteger(row.output_count) && row.output_count > 0)
     && (!user || isAdmin || total <= limit)
   const edit = (row: Row, field: keyof Overrides, value: string | string[] | number | undefined) => {
     setOverrides(previous => ({ ...previous, [row.id]: { ...previous[row.id], [field]: value } })); setDirty(true)
@@ -159,7 +159,8 @@ export function Workspace() {
     beforeUpload: async (file, batch) => {
       if (file !== batch[batch.length - 1] || uploadingRef.current) return false
       const existing = reference ? references : files
-      if (reference && existing.length + batch.length > 5) { message.warning('参考图最多上传 5 张'); return false }
+      const uploadLimit = isAdmin ? Number.MAX_SAFE_INTEGER : limit
+      if (existing.length + batch.length > uploadLimit) { message.warning(`${reference ? '参考图' : '待处理图'}最多上传 ${uploadLimit} 张`); return false }
       uploadingRef.current = true; setUploading(true)
       try {
         if (!user) {
@@ -219,7 +220,7 @@ export function Workspace() {
       } })
   }
   const rerunRow = (row: Row) => {
-    if (!row.prompt.trim() || row.prompt.includes('（已移除的参考图）') || !row.aspect_ratios.length || !Number.isInteger(row.output_count) || row.output_count < 1) {
+    if (referenceError(row.prompt, references.length) || !row.prompt.trim() || row.prompt.includes('（已移除的参考图）') || !row.aspect_ratios.length || !Number.isInteger(row.output_count) || row.output_count < 1) {
       message.warning('请检查此步骤的提示词、比例和数量'); return
     }
     const amount = row.aspect_ratios.length * row.output_count
@@ -246,12 +247,12 @@ export function Workspace() {
     </Card>
   </Layout.Content></Layout>
   return <Layout className="app-shell"><AppHeader /><Layout.Content className="workspace-content creation-workspace">
-    <aside className="creation-sidebar"><WorkspaceUpload title="参考图（可选）" files={references} limit={5} uploadProps={uploadProps(true)} onRemove={source => updateReferences(references.filter(file => file.file_id !== source))} numbered /></aside>
+    <aside className="creation-sidebar"><WorkspaceUpload title="参考图（可选）" files={references} limit={isAdmin ? Number.MAX_SAFE_INTEGER : limit} uploadProps={uploadProps(true)} onRemove={source => updateReferences(references.filter(file => file.file_id !== source))} numbered /></aside>
     <section className="creation-main">
       {draftFailure && <Alert type="error" message={draftFailure} action={<Button onClick={() => setRestoreVersion(v => v + 1)}>重试恢复草稿</Button>} />}
       <div className="creation-top">
-        <WorkspaceUpload title="待处理图片（可选）" files={files} limit={Number.MAX_SAFE_INTEGER} uploadProps={uploadProps(false)} onRemove={source => { setFiles(previous => previous.filter(file => file.file_id !== source)); setDirty(true) }} compact />
-        <Card title="提示词与生成设置" className="panel-card"><div className="creation-settings-columns">
+        <WorkspaceUpload title="待处理图片（可选）" files={files} limit={isAdmin ? Number.MAX_SAFE_INTEGER : limit} uploadProps={uploadProps(false)} onRemove={source => { setFiles(previous => previous.filter(file => file.file_id !== source)); setDirty(true) }} compact />
+        <Card title="全局设置" className="panel-card"><div className="creation-settings-columns">
           <div className="creation-prompt-settings"><PromptTemplatePicker value={prompt} onChange={value => { setPrompt(value); setDirty(true) }} /><ReferencePromptInput value={prompt} onChange={value => { setPrompt(value); setDirty(true) }} references={references} /></div>
           <div className="creation-generation-settings"><Checkbox.Group options={ratioOptions} value={ratios} onChange={values => { setRatios(values.map(String)); setDirty(true) }} /><Space><Typography.Text>每种比例创作数量</Typography.Text><InputNumber aria-label="全局创作数量" min={1} precision={0} value={count} onChange={value => { setCount(value); setDirty(true) }} /></Space><Typography.Text type="secondary">全局设置只更新未单独设置的字段。{!!user && !isAdmin && `所有步骤的比例数 × 创作数量合计最多 ${limit} 张。`}</Typography.Text>{!!user && !isAdmin && total > limit && <Alert type="warning" message={`预计生成 ${total} 张，超过套餐最大处理张数 ${limit} 张，请调整列表中的比例、数量或步骤行数。`} />}<Space wrap><Button type="primary" loading={submitting} disabled={!valid || uploading || active || (!!id && !task) || (!!user && !isAdmin && (available === null || available < total * cost))} onClick={() => void generate()}>{!user ? '登录并生成' : id ? '再次创作（新任务）' : '提交创作任务'}</Button><Typography.Text>预计 {total} 张{!!user && !isAdmin && ` · ${total * cost} 积分`}</Typography.Text>{user && <Link to="/tasks">任务历史</Link>}{id && <Link to="/workspace">新建创作</Link>}</Space></div>
         </div></Card>
@@ -269,14 +270,14 @@ export function Workspace() {
         <Table<Row> className="creation-table" rowKey="id" dataSource={id && !task ? [] : rows} pagination={false} scroll={{ x: 1100 }} columns={[
           { title: '比例', width: 125, render: (_, row) => <><Checkbox.Group className="creation-ratio-options" aria-label={`比例 ${row.file?.filename ?? '自由创作'}`} options={ratioOptions} value={row.aspect_ratios} onChange={value => edit(row, 'aspect_ratios', value.map(String))} />{reset(row, 'aspect_ratios')}</> },
           { title: task ? '提示词（下次创作）' : '提示词', width: 300, render: (_, row) => <><ReferencePromptInput value={row.prompt} onChange={value => edit(row, 'prompt', value)} references={references} />{reset(row, 'prompt')}</> },
-          { title: '待处理图', width: 250, render: (_, row, index) => <><div className="creation-step-number">步骤 {String(index + 1).padStart(2, '0')}</div><div className="creation-source"><div className="creation-result-heading creation-filename" title={row.file?.filename}>{row.file?.filename ?? '自由创作'}</div>{row.file ? <PreviewImage width={140} src={row.file.url} alt={row.file.filename} /> : <div className="creation-source-empty"><PictureOutlined /><span>自由创作</span></div>}<div className="creation-result-body"><div className="creation-source-count"><label htmlFor={`creation-count-${row.id}`}>每种比例创作数量</label><InputNumber id={`creation-count-${row.id}`} aria-label={`数量 ${row.file?.filename ?? '自由创作'}`} min={1} precision={0} value={row.output_count || null} onChange={value => edit(row, 'output_count', value ?? 0)} />{reset(row, 'output_count')}</div></div></div></> },
+          { title: '待处理图', width: 220, render: (_, row, index) => <><div className="creation-step-number">步骤 {String(index + 1).padStart(2, '0')}</div><div className="creation-source"><div className="creation-result-heading creation-filename" title={row.file?.filename}>{row.file?.filename ?? '自由创作'}</div>{row.file ? <PreviewImage width={140} src={row.file.url} alt={row.file.filename} /> : <div className="creation-source-empty"><PictureOutlined /><span>自由创作</span></div>}<div className="creation-result-body"><div className="creation-source-count"><label htmlFor={`creation-count-${row.id}`}>每种比例创作数量</label><InputNumber size='small' id={`creation-count-${row.id}`} aria-label={`数量 ${row.file?.filename ?? '自由创作'}`} min={1} precision={0} value={row.output_count || null} onChange={value => edit(row, 'output_count', value ?? 0)} />{reset(row, 'output_count')}</div></div></div></> },
           { title: '本次任务结果', render: (_, row) => <><Space className="creation-row-toolbar" wrap><Typography.Text type="secondary">{row.jobs.length ? `${row.jobs.filter(job => job.status === 'done').length}/${row.jobs.length} 已完成` : '尚未提交'}</Typography.Text><Button size="small" icon={<ReloadOutlined />} disabled={active || uploading || !row.jobs.length} onClick={() => rerunRow(row)}>重试此步骤</Button><Button size="small" onClick={() => copyRow(row)}>复制本行</Button>{(rowCopies[row.source_id || 'free'] ?? []).includes(row.id) && <Button size="small" type="text" icon={<DeleteOutlined />} danger onClick={() => { setRowCopies(previous => ({ ...previous, [row.source_id || 'free']: previous[row.source_id || 'free'].filter(copy => copy !== row.id) })); setDirty(true) }}>删除本行</Button>}</Space><div className="creation-results">{row.jobs.map((job, index) => <div className="creation-result" key={job.id}>
             <div className="creation-result-heading">{job.aspect_ratio === 'original' ? '原比例' : job.aspect_ratio ?? job.target_id ?? '历史步骤'} · {job.creation_index ?? index + 1}</div>
             {job.output_url ? job.media_type === 'video' ? <video controls preload="none" width={140} src={job.output_url} /> : <PreviewImage width={140} src={job.output_url} /> : <div className="creation-result-placeholder"><PictureOutlined /><span>{jobLabels[job.status] ?? job.status}</span></div>}
             <div className="creation-result-body">
               <Tag color={job.status === 'done' ? 'success' : job.status === 'failed' ? 'error' : job.status === 'processing' ? 'processing' : 'default'}>{jobLabels[job.status] ?? job.status}</Tag>            
               {job.output_url && <Button size="small" type="text" icon={<DownloadOutlined />} href={job.output_url} download={job.output_filename ?? undefined}>下载</Button>}
-              {job.duration_seconds != null && <div>{job.duration_seconds.toFixed(1)} 秒 · 重试 {job.retry_count}</div>}{isAdmin && job.channel_name && <div>{job.channel_name}</div>}
+              {job.duration_seconds != null && <div style={{marginTop: '16px'}}>{job.duration_seconds.toFixed(1)} 秒 · 重试 {job.retry_count}</div>}{isAdmin && job.channel_name && <div>{job.channel_name}</div>}
             </div></div>)}</div></> 
           },
         ]} />

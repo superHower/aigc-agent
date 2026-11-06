@@ -3,6 +3,7 @@ import { PreviewImage } from './PreviewImage'
 import { InboxOutlined } from '@ant-design/icons'
 import type { UploadProps } from 'antd'
 import type { UploadedFile } from '../api/client'
+import { numberToChinese } from './ReferencePromptInput'
 
 export function WorkspaceUpload({ title, files, limit, uploadProps, onRemove, onSelect, selectedId, numbered, compact }: {
   numbered?: boolean; compact?: boolean;
@@ -18,7 +19,7 @@ export function WorkspaceUpload({ title, files, limit, uploadProps, onRemove, on
     </Upload.Dragger>
     <div className={compact ? 'workspace-upload-compact' : numbered ? 'workspace-reference-list' : limit === 1 ? 'workspace-single-image' : 'workspace-upload-grid'}>
       {files.map((file, index) => <div className={`uploaded-item-wrap${selectedId === file.file_id ? ' uploaded-item-active' : ''}`} key={file.file_id}>
-        {numbered && <strong>参考图{'一二三四五'[index]}</strong>}
+        {numbered && <strong>{`\u53c2\u8003\u56fe${numberToChinese(index + 1)}`}</strong>}
         <PreviewImage src={file.url} alt={file.filename} />
         <button type="button" className="workspace-upload-filename" onClick={() => onSelect?.(file.file_id)} title={file.filename}>{file.filename}</button>
         <Popconfirm title="移除这张图片？" description="" onConfirm={() => onRemove(file.file_id)} okText="移除" cancelText="取消" disabled={uploadProps.disabled}>

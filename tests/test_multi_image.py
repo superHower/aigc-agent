@@ -120,7 +120,7 @@ def test_multiple_references_order_and_user_prompt(tmp_path, count):
                 assert f'第{numbers[index + 1]}张输入图是参考图{numbers[index]}' in job['prompt']
 
 
-@pytest.mark.parametrize('references', [['a'] * 2, ['a', 'b', 'c', 'd', 'e', 'f'], ['source']])
+@pytest.mark.parametrize('references', [['a'] * 2, ['source']])
 def test_invalid_multiple_references(references):
     with pytest.raises(ValueError):
         MultiImageRequest(source_ids=['source'], mode='reference', reference_file_ids=references, prompt='编辑')
@@ -149,7 +149,8 @@ def test_workspace_rows_snapshot_and_independent_settings(tmp_path):
     assert ids == ['src_1', 'src_2']
     assert len(jobs) == 7 and [len(chain) for chain in chains.values()] == [4, 3]
     assert rule['workspace']['rows'][0]['prompt'] == rows[0]['prompt']
-    assert rule['reference_paths'] == [sources['src_3']['path']]
+    assert rule['reference_paths'] == []
+    assert rule['display_reference_paths'] == [sources['src_3']['path']]
     assert len({options['filename'] for options in rule['outputs'].values()}) == 7
     for job in jobs:
         options = rule['outputs'][job['id']]

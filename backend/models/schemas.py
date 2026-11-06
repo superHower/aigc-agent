@@ -124,7 +124,7 @@ class BatchEditRule(BaseModel):
     bulb_replace_enabled: bool = False
     bulb_prompt: str = ""
     custom_prompt: str = Field(default="", max_length=32000)
-    reference_file_ids: list[str] = Field(default_factory=list, max_length=5)
+    reference_file_ids: list[str] = Field(default_factory=list)
     generation_count: int = Field(default=1, ge=1, le=4)
     size: Literal["1024x1024", "1536x1024", "1024x1536", "auto"] = "auto"
     quality: Literal["low", "medium", "high", "xhigh", "max", "auto"] = "high"
@@ -146,7 +146,7 @@ class SourceOverrides(BaseModel):
 
 class BatchRequest(BaseModel):
     model_config = {"extra": "forbid"}
-    source_ids: list[str] = Field(min_length=1, max_length=5)
+    source_ids: list[str] = Field(min_length=1, max_length=50)
     edit_rule: BatchEditRule = Field(default_factory=BatchEditRule)
     per_source_overrides: dict[str, SourceOverrides] = Field(default_factory=dict)
 
@@ -185,7 +185,7 @@ class MultiImageRequest(BaseModel):
     aspect_ratios: list[Literal["original", "1:1", "3:4", "16:9", "9:16", "4:3"]] = Field(default_factory=lambda: ["original"], min_length=1, max_length=6)
     preserve_natural_proportions: bool = False
     reference_file_id: str | None = None
-    reference_file_ids: list[str] = Field(default_factory=list, max_length=5)
+    reference_file_ids: list[str] = Field(default_factory=list)
     reference_component: str = Field(default="", max_length=1000)
     ocr_enabled: bool = False
     per_source_overrides: dict[str, SourceOverrides] = Field(default_factory=dict)
@@ -202,6 +202,10 @@ class MultiImageRequest(BaseModel):
 
     @model_validator(mode='after')
     def validate_references(self):
+        if self.rows:
+            from backend.services.references import selected_references
+            for row in self.rows:
+                selected_references(row.prompt, self.reference_ids)
         if self.reference_file_id and self.reference_file_ids and self.reference_file_ids != [self.reference_file_id]:
             raise ValueError('请勿同时提交不同的单图和多图参考参数')
         if len(set(self.reference_ids)) != len(self.reference_ids):

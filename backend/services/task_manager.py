@@ -412,7 +412,7 @@ class TaskManager:
                         job_id=job_data["id"], input_path=input_path, mask_path=mask_path,
                         prompt=job_data["prompt"], size=output_options.get("size", rule["size"]), quality=rule["quality"],
                         output_format=rule["output_format"], request_timeout=self.request_timeout,
-                        reference_paths=[] if output_options.get('refinement') else [Path(path) for path in rule.get("reference_paths", [])],
+                        reference_paths=[] if output_options.get('refinement') else [Path(path) for path in output_options.get('reference_paths', rule.get('reference_paths', []))],
                         **dispatch_options,
                     ), timeout=None if runtime else self.job_timeout)
                     if output_options.get("width"):

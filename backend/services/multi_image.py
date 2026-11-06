@@ -8,6 +8,7 @@ from PIL import Image, ImageOps
 
 from backend.models.schemas import AnalyzeFileResult, MultiImageRequest
 from backend.services.mask_generator import create_mask
+from backend.services.references import selected_references, input_description, chinese_number
 from backend.services.prompt_builder import PromptContext, PromptType, build_prompt
 
 
@@ -16,11 +17,11 @@ RATIO_SIZES = {"1:1": (1024, 1024), "3:4": (900, 1200), "16:9": (1600, 900), "9:
 
 
 def reference_input_description(count: int) -> str:
+    # Legacy non-workspace requests keep their positional description.
     if count == 1:
         return '第一张输入图是当前待处理图片，第二张输入图是参考图。'
-    numbers = '一二三四五六'
     return '第一张输入图是当前待处理图片，' + '，'.join(
-        f'第{numbers[index + 1]}张输入图是参考图{numbers[index]}' for index in range(count)
+        f'第{chinese_number(index + 2)}张输入图是参考图{chinese_number(index + 1)}' for index in range(count)
     ) + '。'
 
 
@@ -40,8 +41,9 @@ def plan_multi_image(payload: MultiImageRequest, sources: dict, analyses: dict[s
                 'size': 'auto', 'output_format': 'png', 'outputs': {}, 'user_prompt': '\n'.join(dict.fromkeys(row.prompt for row in payload.rows)),
                 'workspace': payload.model_dump(), 'reference_paths': []}
         for row_index, row in enumerate(payload.rows, 1):
+            selected = selected_references(row.prompt, payload.reference_ids)
             single = payload.model_copy(update={'rows': [], 'source_ids': [row.source_id] if row.source_id else [],
-                'mode': 'free', 'prompt': row.prompt, 'aspect_ratios': row.aspect_ratios, 'output_count': row.output_count})
+                'mode': 'free', 'reference_file_id': None, 'reference_file_ids': selected, 'prompt': row.prompt, 'aspect_ratios': row.aspect_ratios, 'output_count': row.output_count})
             ids, row_jobs, row_chains, row_rule = plan_multi_image(single, sources, analyses, data_dir)
             if not row.source_id:
                 rule['text_to_image'] = row_rule.get('text_to_image', False)
@@ -49,6 +51,12 @@ def plan_multi_image(payload: MultiImageRequest, sources: dict, analyses: dict[s
             rule['display_reference_paths'] = [sources[ref]['path'] for ref in payload.reference_ids]
             for index, job in enumerate(row_jobs):
                 options = row_rule['outputs'][job['id']]
+                options['reference_paths'] = [sources[ref]['path'] for ref in (selected if row.source_id else selected[1:])]
+                options['reference_file_ids'] = selected
+                canvas = job['prompt'][job['prompt'].rfind('\n输出画布比例为 '):]
+                description = input_description(selected, payload.reference_ids, bool(row.source_id))
+                instruction = '请根据以下用户要求编辑第一张图片：' if row.source_id else '请根据以下用户要求创作：'
+                job['prompt'] = (description + '\n' if description else '') + '用户未提及的部分默认尽量保留；用户明确要求修改的部分按用户要求执行。\n' + instruction + '\n' + row.prompt.strip() + canvas
                 if sum(other.source_id == row.source_id for other in payload.rows) > 1:
                     options['filename'] = f"行{row_index:02d}-{options['filename']}"
                 options.update(row_id=row.id, user_prompt=row.prompt,
@@ -110,11 +118,7 @@ def plan_multi_image(payload: MultiImageRequest, sources: dict, analyses: dict[s
             'source_ids': [source_id], 'reference_file_id': None, 'reference_file_ids': remaining})
         ids, variants, _, rule = plan_multi_image(single, sources, analyses, data_dir)
         if not payload.source_ids and payload.reference_ids:
-            numbers = '一二三四五'
-            description = '，'.join(
-                f'第{numbers[index]}张输入图是参考图{numbers[index]}'
-                for index in range(len(input_ids))
-            ) + '。'
+            description = input_description(payload.reference_ids, payload.reference_ids, False)
             for variant in variants:
                 canvas_instruction = variant['prompt'][variant['prompt'].rfind('\n输出画布比例为 '):]
                 variant['prompt'] = description + '\n请根据以下用户要求创作：\n' + payload.prompt.strip() + canvas_instruction
@@ -224,6 +228,7 @@ def plan_multi_image(payload: MultiImageRequest, sources: dict, analyses: dict[s
                 suffix += 1
             used_names.add(filename.casefold())
             rule["outputs"][job_id] = {"filename": filename, "width": width, "height": height, "variant": True,
+                                       "reference_paths": [sources[ref]["path"] for ref in payload.reference_ids],
                                        "size": "1024x1024" if width == height else "1536x1024" if width > height else "1024x1536"}
             chain.append({"id": job_id, "source_id": source_id, "step": f"custom_{ratio}", "target_id": ratio,
                           "prompt": prompt, "input_path": source["path"], "mask_path": str(full_mask)})

@@ -209,8 +209,13 @@ async def health(request: Request):
 @app.post("/api/upload", response_model=UploadResponse)
 async def upload(request: Request, files: list[UploadFile] = File(...)):
     current = state(request)
-    if len(files) > 50:
-        raise HTTPException(status_code=413, detail="at most 50 files can be uploaded")
+    user = current_user(request)
+    if user['role'] != 'admin':
+        from backend.services.subscriptions import processing_limit
+        with current.store.transaction() as db:
+            limit = processing_limit(db, user['id'])
+        if len(files) > limit:
+            raise HTTPException(413, f'当前套餐最多一次上传 {limit} 张图片')
     result: list[UploadFileInfo] = []
     for upload_file in files:
         data = await upload_file.read()
@@ -449,6 +454,10 @@ async def generate_multi_image(payload: MultiImageRequest, request: Request):
     if user['role'] != 'admin':
         from backend.services.subscriptions import check_processing_limit
         with current.store.transaction() as db:
+            from backend.services.subscriptions import processing_limit
+            upload_limit = processing_limit(db, user['id'])
+            if len(payload.source_ids) > upload_limit or len(payload.reference_ids) > upload_limit:
+                raise HTTPException(422, f'当前套餐最多上传 {upload_limit} 张待处理图或参考图')
             check_processing_limit(db, user['id'], payload)
     prompt_group = resolve_generation_group(payload, request)
     fingerprint_payload = payload.model_dump()
@@ -498,6 +507,10 @@ async def generation_preview(payload: MultiImageRequest, request: Request):
     if current_user(request)['role'] != 'admin':
         from backend.services.subscriptions import check_processing_limit
         with state(request).store.transaction() as db:
+            from backend.services.subscriptions import processing_limit
+            upload_limit = processing_limit(db, current_user(request)['id'])
+            if len(payload.source_ids) > upload_limit or len(payload.reference_ids) > upload_limit:
+                raise HTTPException(422, f'当前套餐最多上传 {upload_limit} 张待处理图或参考图')
             check_processing_limit(db, current_user(request)['id'], payload)
     prompt_group = resolve_generation_group(payload, request)
     ids = payload.source_ids + payload.reference_ids
@@ -645,7 +658,9 @@ def task_view(request: Request, task_id: str) -> TaskView:
                 source_filename=source_files[job["source_id"]]["original_name"] if job["source_id"] in source_files else None,
                 prompt=job["prompt"],
                 user_prompt=rule.get('outputs', {}).get(job['id'], {}).get('user_prompt', job_user_prompt(rule, job)),
-                reference_urls=[] if rule.get("outputs", {}).get(job["id"], {}).get("refinement") else reference_urls,
+                reference_urls=[] if rule.get("outputs", {}).get(job["id"], {}).get("refinement") else (
+                    [f'/api/files/{ref}' for ref in rule['outputs'][job['id']]['reference_file_ids']]
+                    if 'reference_file_ids' in rule.get('outputs', {}).get(job['id'], {}) else reference_urls),
                 duration_seconds=durations.get(job['id']),
                 id=job["id"], task_id=job["task_id"], source_id=job["source_id"],
                 step=job["step"], target_id=job["target_id"], status=job["status"], retry_count=job["retry_count"],
