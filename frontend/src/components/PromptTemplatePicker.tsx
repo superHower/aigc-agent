@@ -5,8 +5,9 @@ import { categoryOptions, filterTemplates, usePromptLibrary } from '../hooks/use
 import { PromptTemplateEditor } from './PromptTemplateEditor'
 import { useAuth } from './AuthProvider'
 
-export function PromptTemplatePicker({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+export function PromptTemplatePicker({ value, onChange, disabled = false }: { value: string; onChange: (value: string) => void; disabled?: boolean }) {
   const { user } = useAuth()
+  if (disabled) return <Space wrap className="option-row"><Button disabled>选择提示词模板</Button><Button disabled>保存为模板</Button><Button type="link" disabled>管理模板</Button></Space>
   return user ? <AuthenticatedPromptTemplatePicker value={value} onChange={onChange} /> : null
 }
 

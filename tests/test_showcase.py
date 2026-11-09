@@ -1,71 +1,96 @@
-import io
 from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 from PIL import Image
 
 from backend.main import app
-from backend.db.task_store import TaskStore
+from backend.db.task_store import TaskStore, utc_now
 from backend.db.operations import bootstrap_admin
 
 
-def test_public_cases_registration_and_first_success(tmp_path, monkeypatch):
+def setup(tmp_path, monkeypatch):
     store = TaskStore(tmp_path / 'cases.db')
-    bootstrap_admin(store, 'admin', 'password-123', 'admin@example.com')
+    owner = bootstrap_admin(store, 'admin', 'password-123', 'admin@example.com')
     monkeypatch.setattr(app.state, 'store', store, raising=False)
     monkeypatch.setattr(app.state, 'settings', SimpleNamespace(data_dir=tmp_path), raising=False)
-    guest = TestClient(app)
-    admin = TestClient(app)
+    admin, guest, member = TestClient(app), TestClient(app), TestClient(app)
     assert admin.post('/api/auth/login', json={'account': 'admin@example.com', 'password': 'password-123'}).status_code == 200
     admin.headers['X-CSRF-Token'] = admin.cookies['csrf']
+    data = {'username': 'new_user', 'email': 'new@example.com', 'password': 'password-123', 'confirm': 'password-123'}
+    assert member.post('/api/auth/register', json=data).status_code == 201
+    assert member.post('/api/auth/login', json={'account': data['email'], 'password': data['password']}).status_code == 200
+    member.headers['X-CSRF-Token'] = member.cookies['csrf']
+    return store, owner, admin, guest, member
+
+
+def test_task_showcase_public_read_only_and_unpublish(tmp_path, monkeypatch):
+    store, owner, admin, guest, member = setup(tmp_path, monkeypatch)
+    image = tmp_path / 'result.png'
+    Image.new('RGB', (30, 20), 'green').save(image)
+    for ident in ('source', 'reference', 'unrelated'):
+        store.register_file(dict(id=ident, owner_id=owner, original_name=ident + '.png', path=str(image),
+                                 mime_type='image/png', width=30, height=20, size=image.stat().st_size, created_at=utc_now()))
+    rule = {'user_prompt': '案例提示词', 'workspace': {'reference_file_ids': ['reference']},
+            'outputs': {'result': {'variant': True, 'aspect_ratio': 'original', 'user_prompt': '单图提示词'}}}
+    store.create_batch('example', ['source'], rule, [dict(id='result', source_id='source', step='custom_free',
+                       prompt='private internal prompt', input_path=str(image), mask_path='', output_path=str(image), status='done')], owner_id=owner)
+    store.finalize_task('example')
+    endpoint = '/api/admin/tasks/example/showcase'
     assert guest.get('/api/cases').json() == {'items': [], 'total': 0}
-    assert guest.get('/api/public/config').json()['registration_credits'] == 500
-    assert guest.get('/api/admin/cases').status_code == 401
-    assert guest.post('/api/generate/multi-image', json={}).status_code == 401
-    assert guest.post('/api/upload', files={}).status_code == 401
-    stream = io.BytesIO()
-    Image.new('RGB', (2400, 1200), 'green').save(stream, 'PNG')
-    created = admin.post('/api/admin/cases', files={'file': ('case.png', stream.getvalue(), 'image/png')})
-    assert created.status_code == 201, created.text
-    item = created.json()
-    assert 'image_path' not in item
-    assert guest.get(item['image_url']).status_code in (401, 403)
-    assert admin.get(item['preview_url']).status_code == 200
+    assert guest.get('/api/cases/example').status_code == 404
+    assert guest.put(endpoint, json={'enabled': True}).status_code == 401
+    assert member.put(endpoint, json={'enabled': True}).status_code == 403
+    assert admin.put(endpoint, json={'enabled': True}).status_code == 200
+    assert guest.get('/api/cases?featured=true').json()['total'] == 1
+    detail = guest.get('/api/cases/example')
+    assert detail.status_code == 200, detail.text
+    data = detail.json()
+    assert data['read_only'] and data['jobs'][0]['user_prompt'] == '单图提示词'
+    assert data['workspace']['reference_file_ids'] == ['reference']
+    assert data['jobs'][0]['source_id'] == 'source'
+    assert data['completed_jobs'] == data['total_jobs'] == 1
+    assert guest.get(data['file_urls']['source']).status_code == 200
+    for secret in ('private internal prompt', 'owner_id', 'channel_name', 'credit_summary', str(tmp_path)):
+        assert secret not in detail.text
+    job = data['jobs'][0]
+    for url in (job['source_url'], job['output_url'], job['reference_urls'][0]):
+        assert guest.get(url).status_code == 200
+    assert guest.get(job['output_url'] + '?preview=true').status_code == 200
+    assert guest.get('/api/cases/example/assets/unrelated').status_code == 404
+    assert guest.get('/api/task/example').status_code == 401
+    assert member.get('/api/task/example').status_code == 404
+    for suffix in ('cancel', 'retry', 'rows/rerun', 'jobs/result/rerun'):
+        assert guest.post('/api/task/example/' + suffix, json={}).status_code == 401
+        assert member.post('/api/task/example/' + suffix, json={}).status_code in (404, 422)
+    assert guest.post('/api/cases/example', json={}).status_code == 401
+    assert admin.get('/api/tasks?summary=true&showcase=yes&creator=admin&status=completed').json()['total'] == 1
+    assert admin.get('/api/tasks?summary=true&showcase=no').json()['total'] == 0
+    assert admin.get('/api/tasks?summary=true&created_from=2099-01-01').json()['total'] == 0
+    assert admin.get('/api/tasks?created_from=bad').status_code == 422
+    assert member.get('/api/tasks?creator=admin').status_code == 403
+    assert member.get('/api/tasks?summary=true').json()['total'] == 0
+    assert admin.put(endpoint, json={'enabled': False}).status_code == 200
     assert guest.get('/api/cases').json()['total'] == 0
-    payload = {'title': '优秀作品', 'description': '案例说明', 'published': True, 'featured': True, 'sort_order': 2}
-    assert admin.put('/api/admin/cases/' + item['id'], json=payload).status_code == 200
-    assert guest.get('/api/cases?featured=true').json()['items'][0]['title'] == '优秀作品'
-    assert guest.get(item['image_url']).status_code == 200
-    preview = guest.get(item['preview_url'])
-    with Image.open(io.BytesIO(preview.content)) as image:
-        assert image.size == (1600, 800)
+    assert guest.get('/api/cases/example').status_code == 404
+    assert guest.get(job['output_url']).status_code == 404
+    assert store.get_task('example') and image.exists()
+    assert admin.put(endpoint, json={'enabled': True}).status_code == 200
+    image.unlink()
+    assert guest.get('/api/cases').json()['total'] == 0
+    with store.transaction() as db:
+        assert db.execute("SELECT COUNT(*) FROM audit_logs WHERE action IN ('case_publish','case_unpublish')").fetchone()[0] == 3
+
+
+def test_registration_settings_and_showcase_eligibility(tmp_path, monkeypatch):
+    store, owner, admin, guest, member = setup(tmp_path, monkeypatch)
+    assert guest.get('/api/public/config').json()['registration_credits'] == 500
+    assert member.get('/api/account/credits').json()['available'] == 500
+    assert member.get('/api/account/home').json() == {'has_created': False}
     assert admin.put('/api/admin/registration-settings', json={'registration_credits': -1}).status_code == 422
     assert admin.put('/api/admin/registration-settings', json={'registration_credits': 37}).status_code == 200
-    data = {'username': 'new_user', 'email': 'new@example.com', 'password': 'password-123', 'confirm': 'password-123'}
-    response = guest.post('/api/auth/register', json=data)
-    assert response.status_code == 201
-    user_id = response.json()['id']
-    assert guest.post('/api/auth/login', json={'account': data['email'], 'password': data['password']}).status_code == 200
-    assert guest.get('/api/account/credits').json()['available'] == 37
-    assert guest.get('/api/account/home').json() == {'has_created': False}
-    assert guest.get('/api/admin/cases').status_code == 403
-    assert admin.put('/api/admin/registration-settings', json={'registration_credits': 0}).status_code == 200
-    assert guest.get('/api/account/credits').json()['available'] == 37
-    assert guest.post('/api/auth/register', json=data).status_code == 409
-    other = TestClient(app)
-    data.update(username='zero_user', email='zero@example.com')
-    assert other.post('/api/auth/register', json=data).status_code == 201
-    assert other.post('/api/auth/login', json={'account': data['email'], 'password': data['password']}).status_code == 200
-    assert other.get('/api/account/credits').json()['available'] == 0
-    store.create_batch('success', [], {}, [dict(id='result', source_id='', step='custom_free', prompt='x', input_path='', mask_path='', status='done')], owner_id=user_id)
-    assert guest.get('/api/account/home').json() == {'has_created': True}
-    with store.transaction() as db:
-        db.execute("DELETE FROM jobs WHERE task_id='success'")
-        db.execute("DELETE FROM tasks WHERE id='success'")
-    assert guest.get('/api/account/home').json() == {'has_created': True}
-    assert admin.put('/api/admin/cases/' + item['id'], json={**payload, 'published': False}).status_code == 200
-    assert other.get(item['image_url']).status_code == 403
-    assert admin.delete('/api/admin/cases/' + item['id']).status_code == 200
-    assert guest.get('/api/cases').json()['total'] == 0
-    with store.transaction() as db:
-        assert db.execute("SELECT COUNT(*) FROM audit_logs WHERE action='registration_settings'").fetchone()[0] == 2
+    assert guest.get('/api/public/config').json()['registration_credits'] == 37
+    assert member.get('/api/account/credits').json()['available'] == 500
+    store.create_batch('pending', [], {}, [], owner_id=owner)
+    assert admin.put('/api/admin/tasks/pending/showcase', json={'enabled': True}).status_code == 409
+    assert admin.put('/api/admin/tasks/missing/showcase', json={'enabled': True}).status_code == 404
+    assert admin.post('/api/admin/cases', json={}).status_code == 404

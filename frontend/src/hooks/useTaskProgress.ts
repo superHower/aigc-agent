@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
-import { getTask, type Task } from '../api/client'
+import { api, getTask, type Task } from '../api/client'
 
-export function useTaskProgress(taskId: string | null) {
+export function useTaskProgress(taskId: string | null, readOnly = false) {
   const [task, setTask] = useState<Task | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [refreshVersion, setRefreshVersion] = useState(0)
@@ -17,7 +17,7 @@ export function useTaskProgress(taskId: string | null) {
     let timer: number | undefined
     const poll = async () => {
       try {
-        const next = await getTask(taskId, controller.signal)
+        const next = readOnly ? (await api.get<Task>(`/cases/${taskId}`, { signal: controller.signal })).data : await getTask(taskId, controller.signal)
         if (!active) return
         setTask(next)
         setError(null)
@@ -47,7 +47,7 @@ export function useTaskProgress(taskId: string | null) {
       controller.abort()
       if (timer) window.clearTimeout(timer)
     }
-  }, [taskId, refreshVersion])
+  }, [taskId, refreshVersion, readOnly])
 
   return { task: task?.id === taskId ? task : null, error, refresh: () => setRefreshVersion((version) => version + 1) }
 }

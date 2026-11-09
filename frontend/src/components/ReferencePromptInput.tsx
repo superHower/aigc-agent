@@ -16,8 +16,8 @@ export function remapReferences(value: string, previous: UploadedFile[], next: U
   })
 }
 
-export function ReferencePromptInput({ value, onChange, references }: {
-  value: string; onChange: (value: string) => void; references: UploadedFile[];
+export function ReferencePromptInput({ value, onChange, references, disabled = false }: {
+  value: string; onChange: (value: string) => void; references: UploadedFile[]; disabled?: boolean;
 }) {
   const input = useRef<HTMLTextAreaElement>(null)
   const mirror = useRef<HTMLDivElement>(null)
@@ -34,7 +34,7 @@ export function ReferencePromptInput({ value, onChange, references }: {
 
   const updateMention = () => {
     const element = input.current
-    if (!element || composing.current || element.selectionStart !== element.selectionEnd) { setMention(null); return }
+    if (disabled || !element || composing.current || element.selectionStart !== element.selectionEnd) { setMention(null); return }
     const end = element.selectionStart
     const match = /@(?:参考图?(?:[零一二三四五六七八九十百千万亿]+|\d+)?)?$/.exec(element.value.slice(0, end))
     if (!match || !references.length) { setMention(null); return }
@@ -73,7 +73,7 @@ export function ReferencePromptInput({ value, onChange, references }: {
   let offset = 0
   return <div className="reference-prompt">
     <div className="reference-prompt-field">
-      <textarea ref={input} className="reference-prompt-textarea" aria-label="创作提示词" value={value}
+      <textarea disabled={disabled} ref={input} className="reference-prompt-textarea" aria-label="创作提示词" value={value}
         maxLength={32000} rows={6} placeholder="描述创作要求，输入 @ 选择参考图，悬浮在参考图名称上预览图片。"
         aria-expanded={!!mention} aria-controls={mention ? 'reference-mention-list' : undefined}
         onChange={event => { onChange(event.target.value); requestAnimationFrame(updateMention) }}

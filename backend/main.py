@@ -158,7 +158,7 @@ async def migration_access(request: Request, call_next):
     if path.startswith(('/api/orders', '/api/admin/orders', '/api/admin/payment-codes', '/api/alipay', '/api/order-evidence-assets', '/api/admin/packages')) or path in ('/api/payment-availability', '/api/packages', '/api/auth/captcha', '/api/auth/sms'):
         return JSONResponse({'detail': '此入口已停用，请通过充值中心联系微信客服'}, status_code=410)
     if path.startswith('/api/') and request.method != 'OPTIONS':
-        if request.method == 'GET' and (path in ('/api/public/config', '/api/cases') or (path.startswith('/api/cases/') and path.endswith('/image'))):
+        if request.method == 'GET' and (path in ('/api/public/config', '/api/cases') or path.startswith('/api/cases/')):
             return await call_next(request)
         if path == '/api/health':
             return JSONResponse({'status': 'ok'})
@@ -727,14 +727,45 @@ def get_task(task_id: str, request: Request):
 
 
 @app.get("/api/tasks")
-def list_tasks(request: Request, limit: int = 20, offset: int = 0, summary: bool = False):
+def list_tasks(request: Request, limit: int = 20, offset: int = 0, summary: bool = False,
+               status: str | None = None, showcase: str | None = None, created_from: str | None = None,
+               created_to: str | None = None, creator: str | None = None):
     current = state(request)
     if limit < 1 or limit > 100 or offset < 0:
         raise HTTPException(status_code=422, detail="invalid pagination")
     items = []
     user = current_user(request)
     owner_id = user["id"] if user["role"] != "admin" else None
-    for task in current.store.list_tasks(limit=limit, offset=offset, owner_id=owner_id):
+    conditions, params = [], []
+    if owner_id:
+        conditions.append('t.owner_id=?'); params.append(owner_id)
+    if status:
+        if status not in {'completed', 'partial_failed', 'failed', 'cancelled', 'queued', 'running', 'cancelling'}:
+            raise HTTPException(422, '任务状态无效')
+        conditions.append('t.status=?'); params.append(status)
+    if showcase:
+        if showcase not in {'yes', 'no'}:
+            raise HTTPException(422, '优秀案例状态无效')
+        conditions.append('t.showcase_at IS NOT NULL' if showcase == 'yes' else 't.showcase_at IS NULL')
+    for value, operator in ((created_from, '>='), (created_to, '<=')):
+        if value:
+            from datetime import datetime, timezone
+            try:
+                parsed = datetime.fromisoformat(value.replace('Z', '+00:00'))
+                value = parsed.replace(tzinfo=parsed.tzinfo or timezone.utc).astimezone(timezone.utc).isoformat()
+            except ValueError:
+                raise HTTPException(422, '创建时间格式无效')
+            conditions.append(f't.created_at {operator} ?'); params.append(value)
+    if creator:
+        if user['role'] != 'admin':
+            raise HTTPException(403, '仅超管可筛选创建用户')
+        conditions.append('(u.id=? OR u.username LIKE ? OR u.phone LIKE ?)')
+        params.extend([creator, '%' + creator + '%', '%' + creator + '%'])
+    where = ' WHERE ' + ' AND '.join(conditions) if conditions else ''
+    with current.store.transaction() as db:
+        total = db.execute('SELECT COUNT(*) FROM tasks t LEFT JOIN users u ON u.id=t.owner_id' + where, params).fetchone()[0]
+        rows = db.execute('SELECT t.*,u.username AS creator_name FROM tasks t LEFT JOIN users u ON u.id=t.owner_id' + where + ' ORDER BY t.created_at DESC,t.id LIMIT ? OFFSET ?', (*params, limit, offset)).fetchall()
+    for task in rows:
         if summary:
             rule = json.loads(task['edit_rule'])
             jobs = [job for job in current.store.get_jobs(task['id'])
@@ -744,6 +775,8 @@ def list_tasks(request: Request, limit: int = 20, offset: int = 0, summary: bool
                            and (not rule.get('outputs') or rule['outputs'].get(job['id'], {}).get('variant'))), None)
             items.append({
                 'id': task['id'], 'status': task['status'], 'updated_at': task['updated_at'],
+                'created_at': task['created_at'], 'is_showcase': bool(task['showcase_at']),
+                'creator_name': task['creator_name'] if user['role'] == 'admin' else None,
                 'user_prompt': rule.get('user_prompt', job_user_prompt(rule, first) if first else ''),
                 'total_jobs': len(jobs), 'completed_jobs': sum(job['status'] == 'done' for job in jobs),
                 'source_url': f"/api/files/{first['source_id']}" if first and first['source_id'] else None,
@@ -753,7 +786,7 @@ def list_tasks(request: Request, limit: int = 20, offset: int = 0, summary: bool
             continue
         view = task_view(request, task["id"])
         items.append(view.model_dump(mode="json"))
-    return {"items": items, "limit": limit, "offset": offset, "total": current.store.count_tasks(owner_id)}
+    return {"items": items, "limit": limit, "offset": offset, "total": total}
 
 
 @app.get("/api/task/{task_id}/download")

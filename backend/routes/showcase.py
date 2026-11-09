@@ -2,35 +2,17 @@ import json
 from pathlib import Path
 from uuid import uuid4
 
-from fastapi import APIRouter, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, ConfigDict
-from starlette.concurrency import run_in_threadpool
 
 from backend.db.task_store import utc_now
 from backend.services.access import require_admin, current_user
 from backend.services import credits
-from backend.services.file_storage import validate_image_bytes, MAX_SOURCE_BYTES
 from backend.services.thumbnails import thumbnail_path
 from backend.services.registration import amount
 
 router = APIRouter(tags=['showcase'])
-
-
-class CaseInput(BaseModel):
-    model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
-    title: str = Field(min_length=1, max_length=100)
-    description: str = Field(default='', max_length=5000)
-    published: bool = False
-    featured: bool = False
-    sort_order: int = Field(default=0, ge=0, le=100000, strict=True)
-
-
-def view(row):
-    return {key: row[key] for key in ('id', 'title', 'description', 'published', 'featured', 'sort_order', 'created_at', 'updated_at')} | {
-        'image_url': f"/api/cases/{row['id']}/image?v={row['updated_at']}",
-        'preview_url': f"/api/cases/{row['id']}/image?preview=true&v={row['updated_at']}",
-    }
 
 
 @router.get('/api/public/config')
@@ -51,93 +33,145 @@ def home(request: Request):
         return {'has_created': bool(row['has_created'])}
 
 
+def audit(db, actor, action, target):
+    db.execute('INSERT INTO audit_logs VALUES (?,?,?,?,?,?,?)', (uuid4().hex, actor['id'], action, target, '优秀案例', '{}', utc_now()))
+
+
+def public_task(request, task_id):
+    store = request.app.state.store
+    task = store.get_task(task_id)
+    if not task or not task['showcase_at'] or task['status'] != 'completed':
+        raise HTTPException(404, '案例不存在或已下架')
+    rule = json.loads(task['edit_rule'])
+    jobs = [j for j in store.get_jobs(task_id) if not rule.get('outputs', {}).get(j['id'], {}).get('superseded')]
+    if not any(j['status'] == 'done' and Path(j['output_path']).is_file() for j in jobs):
+        raise HTTPException(404, '案例结果不存在')
+    return task, rule, jobs
+
+
+def case_resources(request, task_id, rule, jobs):
+    store = request.app.state.store
+    ids = set(json.loads(store.get_task(task_id)['source_ids']))
+    ids.update(j['source_id'] for j in jobs if j['source_id'])
+    ids.update((rule.get('workspace') or {}).get('reference_file_ids', []))
+    for meta in rule.get('outputs', {}).values():
+        ids.update(meta.get('reference_file_ids', []))
+    paths = rule.get('display_reference_paths', rule.get('reference_paths', []))
+    with store.transaction() as db:
+        for path in paths:
+            ids.update(r['id'] for r in db.execute('SELECT id FROM files WHERE path=?', (path,)))
+    resources = {r['id']: Path(r['path']) for r in store.get_files(list(ids)).values()}
+    resources.update({j['id']: Path(j['output_path']) for j in jobs if j['status'] == 'done' and j['output_path']})
+    return resources
+
+
+def case_data(request, task_id):
+    from backend.services.user_prompt import job_user_prompt
+    task, rule, jobs = public_task(request, task_id)
+    resources = case_resources(request, task_id, rule, jobs)
+    def url(ident):
+        return f'/api/cases/{task_id}/assets/{ident}' if ident in resources and resources[ident].is_file() else None
+    reference_ids = (rule.get('workspace') or {}).get('reference_file_ids', [])
+    if not reference_ids:
+        paths = rule.get('display_reference_paths', rule.get('reference_paths', []))
+        reference_ids = [ident for ident, path in resources.items() if str(path) in paths]
+    from backend.services.references import chinese_number
+    labels = {url(ident): '参考图' + chinese_number(i + 1) for i, ident in enumerate(reference_ids)}
+    views = []
+    for job in jobs:
+        meta = rule.get('outputs', {}).get(job['id'], {})
+        views.append({'id': job['id'], 'status': job['status'], 'source_url': url(job['source_id']),
+                      'output_url': url(job['id']), 'user_prompt': meta.get('user_prompt', job_user_prompt(rule, job)),
+                      'reference_urls': [u for ident in meta.get('reference_file_ids', reference_ids) if (u := url(ident))],
+                      'aspect_ratio': meta.get('aspect_ratio'), 'media_type': rule.get('generation_kind', 'image')})
+    return {'id': task_id, 'status': task['status'], 'created_at': task['created_at'],
+            'showcase_at': task['showcase_at'], 'mode': rule.get('mode'), 'read_only': True,
+            'prompt': rule.get('user_prompt', ''), 'reference_labels': labels, 'jobs': views}
+
+
 @router.get('/api/cases')
 def cases(request: Request, offset: int = 0, limit: int = 5, featured: bool = False):
     if offset < 0 or not 1 <= limit <= 20:
         raise HTTPException(422, '分页参数无效')
-    where = 'WHERE published=1' + (' AND featured=1' if featured else '')
     with request.app.state.store.transaction() as db:
-        rows = db.execute(f'SELECT * FROM showcase_cases {where} ORDER BY sort_order,created_at DESC,id LIMIT ? OFFSET ?', (limit, offset)).fetchall()
-        total = db.execute(f'SELECT COUNT(*) FROM showcase_cases {where}').fetchone()[0]
-    return {'items': [view(row) for row in rows], 'total': total}
+        ids = [r['id'] for r in db.execute("SELECT id FROM tasks WHERE showcase_at IS NOT NULL AND status='completed' ORDER BY showcase_at DESC,id")]
+    items = []
+    for ident in ids:
+        try:
+            data = case_data(request, ident)
+        except HTTPException as exc:
+            if exc.status_code != 404:
+                raise
+            continue
+        output = next(j for j in data['jobs'] if j['output_url'])
+        items.append({'id': ident, 'title': '优秀创作案例', 'description': output['user_prompt'] or data['prompt'],
+                      'source_url': output['source_url'],
+                      'image_url': output['output_url'], 'preview_url': output['output_url'], 'media_type': output['media_type']})
+    return {'items': items[offset:offset+limit], 'total': len(items)}
 
 
-@router.get('/api/admin/cases')
-def admin_cases(request: Request):
-    require_admin(request)
-    with request.app.state.store.transaction() as db:
-        return {'items': [view(row) for row in db.execute('SELECT * FROM showcase_cases ORDER BY sort_order,created_at DESC,id').fetchall()]}
+@router.get('/api/cases/{task_id}')
+def case_detail(task_id: str, request: Request):
+    data = case_data(request, task_id)
+    task, rule, jobs = public_task(request, task_id)
+    from backend.services.attempts import task_durations
+    durations = task_durations(request.app.state.store, task_id)
+    resources = case_resources(request, task_id, rule, jobs)
+    def asset(ident):
+        return f'/api/cases/{task_id}/assets/{ident}'
+    files = request.app.state.store.get_files(list(resources))
+    public_jobs = []
+    for job, display in zip(jobs, data['jobs']):
+        meta = rule.get('outputs', {}).get(job['id'], {})
+        public_jobs.append({**display, 'task_id': task_id, 'source_id': job['source_id'],
+                           'source_filename': files[job['source_id']]['original_name'] if job['source_id'] in files else None,
+                           'row_id': meta.get('row_id'), 'creation_index': meta.get('creation_index'),
+                           'step': job['step'], 'target_id': job['target_id'], 'retry_count': job['retry_count'],
+                           'cancel_requested': False, 'error': None, 'duration_seconds': durations.get(job['id'])})
+    snapshot = rule.get('workspace')
+    if snapshot:
+        snapshot = {key: snapshot[key] for key in ('rows', 'source_ids', 'reference_file_ids', 'prompt', 'aspect_ratios', 'output_count') if key in snapshot}
+    return {**data, 'jobs': public_jobs, 'workspace': snapshot, 'user_prompt': data['prompt'],
+            'file_urls': {ident: asset(ident) for ident in files},
+            'total_jobs': len(jobs), 'completed_jobs': sum(j['status'] == 'done' for j in jobs),
+            'failed_jobs': sum(j['status'] == 'failed' for j in jobs), 'cancelled_jobs': sum(j['status'] == 'cancelled' for j in jobs),
+            'progress': 1, 'auto_retry_count': task['auto_retry_count']}
 
 
-@router.get('/api/cases/{case_id}/image')
-def case_image(case_id: str, request: Request, preview: bool = False):
-    with request.app.state.store.transaction() as db:
-        row = db.execute('SELECT * FROM showcase_cases WHERE id=?', (case_id,)).fetchone()
-    if not row:
-        raise HTTPException(404, '案例不存在')
-    if not row['published']:
-        require_admin(request)
-    path = Path(row['image_path'])
-    if not path.is_file():
-        raise HTTPException(404, '图片不存在')
-    if preview:
-        # Screenshots need more resolution than ordinary image thumbnails.
+@router.get('/api/cases/{task_id}/assets/{asset_id}')
+def case_asset(task_id: str, asset_id: str, request: Request, preview: bool = False):
+    _, rule, jobs = public_task(request, task_id)
+    path = case_resources(request, task_id, rule, jobs).get(asset_id)
+    if path is None or not path.is_file():
+        raise HTTPException(404, '案例资源不存在')
+    if preview and path.suffix.lower() in ('.png', '.jpg', '.jpeg', '.webp'):
         path = thumbnail_path(path, request.app.state.settings.data_dir / 'case-previews', edge=1600)
-    return FileResponse(path, headers={'Cache-Control': 'private, no-cache'})
+    return FileResponse(path, headers={'Cache-Control': 'private, no-store'})
 
 
-def audit(db, actor, action, target):
-    db.execute('INSERT INTO audit_logs VALUES (?,?,?,?,?,?,?)', (uuid4().hex, actor['id'], action, target, '优秀案例管理', '{}', utc_now()))
+class ShowcaseInput(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    enabled: bool
 
 
-@router.post('/api/admin/cases', status_code=201)
-async def create_case(request: Request, file: UploadFile = File(...)):
+@router.put('/api/admin/tasks/{task_id}/showcase')
+def set_showcase(task_id: str, payload: ShowcaseInput, request: Request):
     actor = require_admin(request)
-    data = await file.read(MAX_SOURCE_BYTES + 1)
-    try:
-        image, _ = await run_in_threadpool(validate_image_bytes, data, file.filename or 'case.png')
-    except (ValueError, OSError) as exc:
-        raise HTTPException(422, str(exc)) from exc
-    ident = uuid4().hex
-    root = request.app.state.settings.data_dir / 'cases'
-    root.mkdir(parents=True, exist_ok=True)
-    path = root / (ident + '.png')
-    try:
-        await run_in_threadpool(image.save, path, format='PNG')
-        with request.app.state.store.transaction() as db:
-            now = utc_now()
-            db.execute('INSERT INTO showcase_cases VALUES (?,?,?,?,0,0,0,?,?)', (ident, '未命名案例', '', str(path), now, now))
-            audit(db, actor, 'case_create', ident)
-            row = db.execute('SELECT * FROM showcase_cases WHERE id=?', (ident,)).fetchone()
-    except Exception:
-        path.unlink(missing_ok=True)
-        raise
-    finally:
-        image.close()
-    return view(row)
-
-
-@router.put('/api/admin/cases/{case_id}')
-def update_case(case_id: str, payload: CaseInput, request: Request):
-    actor = require_admin(request)
-    with request.app.state.store.transaction() as db:
-        if not db.execute('SELECT 1 FROM showcase_cases WHERE id=?', (case_id,)).fetchone():
-            raise HTTPException(404, '案例不存在')
-        db.execute('UPDATE showcase_cases SET title=?,description=?,published=?,featured=?,sort_order=?,updated_at=? WHERE id=?',
-                   (payload.title, payload.description, int(payload.published), int(payload.featured), payload.sort_order, utc_now(), case_id))
-        audit(db, actor, 'case_update', case_id)
-        return view(db.execute('SELECT * FROM showcase_cases WHERE id=?', (case_id,)).fetchone())
-
-
-@router.delete('/api/admin/cases/{case_id}')
-def delete_case(case_id: str, request: Request):
-    actor = require_admin(request)
-    with request.app.state.store.transaction() as db:
-        if not db.execute('SELECT 1 FROM showcase_cases WHERE id=?', (case_id,)).fetchone():
-            raise HTTPException(404, '案例不存在')
-        db.execute('DELETE FROM showcase_cases WHERE id=?', (case_id,))
-        audit(db, actor, 'case_delete', case_id)
-    return {'ok': True}
+    store = request.app.state.store
+    with store.transaction() as db:
+        credits.begin(db)
+        task = db.execute('SELECT * FROM tasks WHERE id=?', (task_id,)).fetchone()
+        if not task:
+            raise HTTPException(404, '任务不存在')
+        if payload.enabled:
+            rule = json.loads(task['edit_rule'])
+            jobs = db.execute("SELECT * FROM jobs WHERE task_id=? AND status='done'", (task_id,)).fetchall()
+            if task['status'] != 'completed' or not any(j['output_path'] and Path(j['output_path']).is_file() and not rule.get('outputs', {}).get(j['id'], {}).get('superseded') for j in jobs):
+                raise HTTPException(409, '只能将已完成且有有效生成结果的任务设为优秀案例')
+        value = (task['showcase_at'] or utc_now()) if payload.enabled else None
+        db.execute('UPDATE tasks SET showcase_at=? WHERE id=?', (value, task_id))
+        audit(db, actor, 'case_publish' if payload.enabled else 'case_unpublish', task_id)
+    return {'id': task_id, 'is_showcase': payload.enabled}
 
 
 class RegistrationSettings(BaseModel):

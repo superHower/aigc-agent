@@ -8,7 +8,6 @@ import { useAuth } from './AuthProvider'
 import type { CreditLot } from './CreditBreakdown'
 
 const management = [
-  { key: '/admin/cases', label: '优秀案例管理' },
   { key: '/admin', label: '经营总览' }, { key: '/admin/users', label: '用户管理' },
   { key: '/admin/packages', label: '套餐设置' }, { key: '/channels', label: '渠道管理' },
   { key: '/admin/attempts', label: '调用明细' }, { key: '/admin/audit', label: '操作审计' },

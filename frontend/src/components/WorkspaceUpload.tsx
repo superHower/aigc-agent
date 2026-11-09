@@ -21,7 +21,7 @@ export function WorkspaceUpload({ title, files, limit, uploadProps, onRemove, on
       {files.map((file, index) => <div className={`uploaded-item-wrap${selectedId === file.file_id ? ' uploaded-item-active' : ''}`} key={file.file_id}>
         {numbered && <strong>{`\u53c2\u8003\u56fe${numberToChinese(index + 1)}`}</strong>}
         <PreviewImage src={file.url} alt={file.filename} />
-        <button type="button" className="workspace-upload-filename" onClick={() => onSelect?.(file.file_id)} title={file.filename}>{file.filename}</button>
+        <button disabled={uploadProps.disabled} type="button" className="workspace-upload-filename" onClick={() => onSelect?.(file.file_id)} title={file.filename}>{file.filename}</button>
         <Popconfirm title="移除这张图片？" description="" onConfirm={() => onRemove(file.file_id)} okText="移除" cancelText="取消" disabled={uploadProps.disabled}>
           <Button className="uploaded-item-remove" type="text" danger disabled={uploadProps.disabled} aria-label={`移除${title}：${file.filename}`}>×</Button>
         </Popconfirm>

@@ -392,6 +392,11 @@ def migrate(store):
             )''')
             stamp(db, 20)
 
+        if 21 not in applied:
+            db.execute("ALTER TABLE tasks ADD COLUMN showcase_at TEXT")
+            db.execute("CREATE INDEX idx_tasks_showcase ON tasks(showcase_at)")
+            stamp(db, 21)
+
 
 def stamp(db, version):
     from backend.db.task_store import utc_now
