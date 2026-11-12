@@ -4,9 +4,9 @@ import { Link } from 'react-router-dom'
 import { api, promptError } from '../api/client'
 import { AppHeader } from '../components/AppHeader'
 import { BrandLoading } from '../components/Brand'
-import { ArrowRightOutlined, BulbOutlined } from '@ant-design/icons'
+import { ArrowRightOutlined, PlusOutlined } from '@ant-design/icons'
 
-type Case = { id: string; title: string; description: string; source_url: string | null; image_url: string; preview_url: string; media_type?: string }
+type Case = { id: string; title: string; description: string; source_url: string | null; reference_urls: string[]; result_urls: string[]; media_type?: string }
 
 function CaseCard({ item }: { item: Case }) {
   const host = useRef<HTMLElement>(null)
@@ -17,17 +17,23 @@ function CaseCard({ item }: { item: Case }) {
     return () => observer.disconnect()
   }, [])
   return <article ref={host} className="showcase-card">
-    <Link className="showcase-card-link" to={`/cases/${item.id}`} aria-label={`查看案例：${item.description || '创作效果'}`}>
+    <Link className="showcase-card-link" to={`/cases/${item.id}`} aria-label={`查看案例：${item.title}`}>
+      <Typography.Title level={3} className="showcase-card-title">{item.title}</Typography.Title>
       <div className="showcase-comparison">
-        <div className="showcase-frame showcase-original"><span className="showcase-image-tag">原图</span>
-          {item.source_url ? visible && <Image preview={false} src={item.source_url + '?preview=true'} alt="原待处理图" loading="lazy" /> : <div className="showcase-no-source"><BulbOutlined /><span>从灵感开始</span><small>文生图创作</small></div>}
-        </div>
-        <span className="showcase-transform"><ArrowRightOutlined /></span>
-        <div className="showcase-frame showcase-result"><span className="showcase-image-tag">结果</span>
-          {visible && (item.media_type === 'video' ? <video muted preload="metadata" src={item.image_url} /> : <Image preview={false} src={item.preview_url + '?preview=true'} alt="生成结果" loading="lazy" />)}
+        {item.reference_urls.length > 0 && <div className="showcase-frame showcase-references" style={{ flexGrow: Math.min(item.reference_urls.length, 3) }}><span className="showcase-image-tag">参考图</span>
+          <div className="showcase-image-strip">{visible && item.reference_urls.slice(0, 3).map((url, index) => <Image key={url} preview={false} src={url + '?preview=true'} alt={`本步骤参考图 ${index + 1}`} loading="lazy" />)}</div>
+        </div>}
+        {item.reference_urls.length > 0 && item.source_url && <span className="showcase-transform"><PlusOutlined /></span>}
+        {item.source_url && <div className="showcase-frame showcase-original"><span className="showcase-image-tag">原待处理图</span>
+          {visible && <Image preview={false} src={item.source_url + '?preview=true'} alt="原待处理图" loading="lazy" />}
+        </div>}
+        {(item.reference_urls.length > 0 || item.source_url) && <span className="showcase-transform"><ArrowRightOutlined /></span>}
+        <div className="showcase-frame showcase-result" style={{ flexGrow: Math.max(1, Math.min(item.result_urls.length, 3)) }}><span className="showcase-image-tag">结果</span>
+          <div className="showcase-image-strip">{visible && item.result_urls.slice(0, 3).map((url, index) => item.media_type === 'video' ? <video key={url} muted preload="metadata" src={url} aria-label={`生成结果 ${index + 1}`} /> : <Image key={url} preview={false} src={url + '?preview=true'} alt={`生成结果 ${index + 1}`} loading="lazy" />)}</div>
+          {!item.result_urls.length && <span className="showcase-empty">暂无结果</span>}
         </div>
       </div>
-      <div className="showcase-card-copy"><Typography.Paragraph ellipsis={{ rows: 2 }} title={item.description}>{item.description || '点击查看完整创作过程'}</Typography.Paragraph><span className="showcase-card-action">探索这个案例 <ArrowRightOutlined /></span></div>
+      <div className="showcase-card-copy"><Typography.Paragraph ellipsis={{ rows: 2 }} title={item.description}>{item.description || '点击查看完整创作过程'}</Typography.Paragraph></div>
     </Link>
   </article>
 }
@@ -39,7 +45,7 @@ export function Cases({ home = false }: { home?: boolean }) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [version, setVersion] = useState(0)
-  const size = home ? 6 : 9
+  const size = home ? 6 : 10
   useEffect(() => {
     const controller = new AbortController()
     setLoading(true); setError('')

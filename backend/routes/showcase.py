@@ -75,17 +75,21 @@ def case_data(request, task_id):
     if not reference_ids:
         paths = rule.get('display_reference_paths', rule.get('reference_paths', []))
         reference_ids = [ident for ident, path in resources.items() if str(path) in paths]
-    from backend.services.references import chinese_number
+    from backend.services.references import chinese_number, selected_references
     labels = {url(ident): '参考图' + chinese_number(i + 1) for i, ident in enumerate(reference_ids)}
     views = []
     for job in jobs:
         meta = rule.get('outputs', {}).get(job['id'], {})
+        prompt = meta.get('user_prompt', job_user_prompt(rule, job))
+        selected = meta.get('reference_file_ids')
+        if selected is None:
+            selected = selected_references(prompt, reference_ids) if (rule.get('workspace') or {}).get('rows') else reference_ids
         views.append({'id': job['id'], 'status': job['status'], 'source_url': url(job['source_id']),
-                      'output_url': url(job['id']), 'user_prompt': meta.get('user_prompt', job_user_prompt(rule, job)),
-                      'reference_urls': [u for ident in meta.get('reference_file_ids', reference_ids) if (u := url(ident))],
+                      'output_url': url(job['id']), 'user_prompt': prompt,
+                      'reference_urls': [u for ident in selected if (u := url(ident))],
                       'aspect_ratio': meta.get('aspect_ratio'), 'media_type': rule.get('generation_kind', 'image')})
     return {'id': task_id, 'status': task['status'], 'created_at': task['created_at'],
-            'showcase_at': task['showcase_at'], 'mode': rule.get('mode'), 'read_only': True,
+            'showcase_at': task['showcase_at'], 'title': task['showcase_title'] or '优秀创作案例', 'mode': rule.get('mode'), 'read_only': True,
             'prompt': rule.get('user_prompt', ''), 'reference_labels': labels, 'jobs': views}
 
 
@@ -103,10 +107,24 @@ def cases(request: Request, offset: int = 0, limit: int = 5, featured: bool = Fa
             if exc.status_code != 404:
                 raise
             continue
-        output = next(j for j in data['jobs'] if j['output_url'])
-        items.append({'id': ident, 'title': '优秀创作案例', 'description': output['user_prompt'] or data['prompt'],
+        _, rule, jobs = public_task(request, ident)
+        rows = (rule.get('workspace') or {}).get('rows') or []
+        outputs = rule.get('outputs', {})
+        first_row = rows[0]['id'] if rows else outputs.get(jobs[0]['id'], {}).get('row_id')
+        if first_row:
+            group = [view for job, view in zip(jobs, data['jobs']) if outputs.get(job['id'], {}).get('row_id') == first_row]
+        else:
+            first = jobs[0]
+            group = [view for job, view in zip(jobs, data['jobs']) if job['source_id'] == first['source_id']
+                     and (rule.get('mode') != 'prompt_group' or job['step'] == first['step'])]
+        if not group:
+            continue
+        output = group[0]
+        result_urls = [view['output_url'] for view in group if view['status'] == 'done' and view['output_url']][:3]
+        items.append({'id': ident, 'title': data['title'], 'description': output['user_prompt'] or data['prompt'],
+                      'reference_urls': output['reference_urls'][:3], 'result_urls': result_urls,
                       'source_url': output['source_url'],
-                      'image_url': output['output_url'], 'preview_url': output['output_url'], 'media_type': output['media_type']})
+                      'image_url': next(iter(result_urls), None), 'preview_url': next(iter(result_urls), None), 'media_type': output['media_type']})
     return {'items': items[offset:offset+limit], 'total': len(items)}
 
 
@@ -152,6 +170,7 @@ def case_asset(task_id: str, asset_id: str, request: Request, preview: bool = Fa
 class ShowcaseInput(BaseModel):
     model_config = ConfigDict(extra='forbid')
     enabled: bool
+    title: str | None = Field(default=None, max_length=100)
 
 
 @router.put('/api/admin/tasks/{task_id}/showcase')
@@ -169,9 +188,11 @@ def set_showcase(task_id: str, payload: ShowcaseInput, request: Request):
             if task['status'] != 'completed' or not any(j['output_path'] and Path(j['output_path']).is_file() and not rule.get('outputs', {}).get(j['id'], {}).get('superseded') for j in jobs):
                 raise HTTPException(409, '只能将已完成且有有效生成结果的任务设为优秀案例')
         value = (task['showcase_at'] or utc_now()) if payload.enabled else None
-        db.execute('UPDATE tasks SET showcase_at=? WHERE id=?', (value, task_id))
-        audit(db, actor, 'case_publish' if payload.enabled else 'case_unpublish', task_id)
-    return {'id': task_id, 'is_showcase': payload.enabled}
+        title = task['showcase_title'] if payload.title is None else payload.title.strip()
+        db.execute('UPDATE tasks SET showcase_at=?,showcase_title=? WHERE id=?', (value, title, task_id))
+        action = ('case_update' if task['showcase_at'] else 'case_publish') if payload.enabled else 'case_unpublish'
+        audit(db, actor, action, task_id)
+    return {'id': task_id, 'is_showcase': payload.enabled, 'showcase_title': title}
 
 
 class RegistrationSettings(BaseModel):

@@ -184,9 +184,7 @@ export function Workspace({ readOnly = false }: { readOnly?: boolean }) {
       setDirty(true)
       message.success(`已按 ${references.length} 张参考图展开步骤，预计生成 ${amount} 张`)
     }
-    if (rows.length > 1 || Object.keys(template.overrides).length > 0) {
-      Modal.confirm({ title: '重新展开参考步骤', content: '将重建这张待处理图的全部步骤，覆盖现有步骤的单独编辑和手动复制行。比例和数量沿用第一步当前设置。', okText: '确认重建', cancelText: '取消', onOk: apply })
-    } else apply()
+    apply()
   }
   const uploadProps = (reference: boolean): UploadProps => ({
     multiple: true, fileList: [], showUploadList: false, accept: 'image/png,image/jpeg,image/webp', disabled: readOnly || uploading || submitting,
@@ -290,7 +288,7 @@ export function Workspace({ readOnly = false }: { readOnly?: boolean }) {
       <div className="creation-top">
         <WorkspaceUpload title="待处理图片（可选）" files={files} limit={isAdmin ? Number.MAX_SAFE_INTEGER : limit} uploadProps={uploadProps(false)} onRemove={source => { setFiles(previous => previous.filter(file => file.file_id !== source)); setDirty(true) }} compact />
         <Card title="全局设置" className="panel-card"><div className="creation-settings-columns">
-          <div className="creation-prompt-settings"><PromptTemplatePicker disabled={readOnly} value={prompt} onChange={value => { setPrompt(value); setDirty(true) }} /><ReferencePromptInput disabled={readOnly} value={prompt} onChange={value => { setPrompt(value); setDirty(true) }} references={references} />{!id && files.length === 1 && references.length > 0 && prompt.includes('参考图X') && <Button disabled={uploading || submitting} onClick={expandReferences}>一键参考</Button>}</div>
+          <div className="creation-prompt-settings"><PromptTemplatePicker disabled={readOnly} value={prompt} onChange={value => { setPrompt(value); setDirty(true) }} /><ReferencePromptInput disabled={readOnly} value={prompt} onChange={value => { setPrompt(value); setDirty(true) }} references={references} />{!readOnly && files.length === 1 && references.length > 1 && <Alert type="info" showIcon message="试试在提示词中输入「参考图X」，用「一键参考」自动为每张参考图创建步骤，省去逐张填写。" />}{!id && files.length === 1 && references.length > 0 && prompt.includes('参考图X') && <Button disabled={uploading || submitting} onClick={expandReferences}>一键参考</Button>}</div>
           <div className="creation-generation-settings"><Checkbox.Group options={ratioOptions} value={ratios} onChange={values => { setRatios(values.map(String)); setDirty(true) }} /><Space><Typography.Text>每种比例创作数量</Typography.Text><InputNumber aria-label="全局创作数量" min={1} precision={0} value={count} onChange={value => { setCount(value); setDirty(true) }} /></Space><Typography.Text type="secondary">全局设置只更新未单独设置的字段。{!!user && !isAdmin && `所有步骤的比例数 × 创作数量合计最多 ${limit} 张。`}</Typography.Text>{!!user && !isAdmin && total > limit && <Alert type="warning" message={`预计生成 ${total} 张，超过套餐最大处理张数 ${limit} 张，请调整列表中的比例、数量或步骤行数。`} />}<Space wrap><Button type="primary" loading={submitting} disabled={readOnly || !valid || uploading || active || (!!id && !task) || (!!user && !isAdmin && (available === null || available < total * cost))} onClick={() => void generate()}>{!user ? '登录并生成' : id ? '再次创作（新任务）' : '提交创作任务'}</Button><Typography.Text>预计 {total} 张{!!user && !isAdmin && ` · ${total * cost} 积分`}</Typography.Text>{!readOnly && user && <Link to="/tasks">任务历史</Link>}{id && <Link to={readOnly ? "/workspace?fresh=1" : "/workspace"}>新建创作</Link>}</Space></div>
         </div></Card>
       </div>

@@ -771,11 +771,21 @@ def list_tasks(request: Request, limit: int = 20, offset: int = 0, summary: bool
             jobs = [job for job in current.store.get_jobs(task['id'])
                     if not rule.get('outputs', {}).get(job['id'], {}).get('superseded')]
             first = jobs[0] if jobs else None
-            result = next((job for job in jobs if job['status'] == 'done' and job['output_path']
-                           and (not rule.get('outputs') or rule['outputs'].get(job['id'], {}).get('variant'))), None)
+            outputs = rule.get('outputs', {})
+            workspace_rows = (rule.get('workspace') or {}).get('rows') or []
+            first_row = workspace_rows[0]['id'] if workspace_rows else outputs.get(first['id'], {}).get('row_id') if first else None
+            first_results = [job for job in jobs
+                             if (outputs.get(job['id'], {}).get('row_id') == first_row if first_row else
+                                 first and job['source_id'] == first['source_id'] and
+                                 (rule.get('mode') != 'prompt_group' or job['step'] == first['step']))
+                             and (not outputs or outputs.get(job['id'], {}).get('variant'))]
+            result = first_results[0] if first_results else None
+            if result is not None and (result['status'] != 'done' or not result['output_path']):
+                result = None
             items.append({
                 'id': task['id'], 'status': task['status'], 'updated_at': task['updated_at'],
                 'created_at': task['created_at'], 'is_showcase': bool(task['showcase_at']),
+                'showcase_title': task['showcase_title'],
                 'creator_name': task['creator_name'] if user['role'] == 'admin' else None,
                 'user_prompt': rule.get('user_prompt', job_user_prompt(rule, first) if first else ''),
                 'total_jobs': len(jobs), 'completed_jobs': sum(job['status'] == 'done' for job in jobs),
