@@ -201,6 +201,7 @@ def test_plan_processing_limit_configuration_and_enforcement(setup):
     assert all(p['max_processing_count'] == 50 for p in plans)
     ordinary = next(p for p in plans if p['id'] == 'ordinary')
     payload = {k: v for k, v in ordinary.items() if k != 'id'}
+    payload['cost'] = 20
     payload['max_processing_count'] = 2
     assert user.put('/api/admin/membership-plans/ordinary', json=payload).status_code == 403
     assert admin.put('/api/admin/membership-plans/ordinary', json=payload).status_code == 200
@@ -217,7 +218,7 @@ def test_plan_processing_limit_configuration_and_enforcement(setup):
     for endpoint in ['/api/generate/preview', '/api/generate/multi-image']:
         response = user.post(endpoint, json=row_request, headers={'Idempotency-Key': 'row-limit'})
         assert response.status_code == 422
-        assert '最大处理数为 2' in response.json()['detail']
+        assert '最大处理数为 2' in response.json()['detail'] or '最多上传 2 张' in response.json()['detail']
         # Counts alone fit (1 + 1), but two ratios make the total three images.
         multi_ratio_rows = {**row_request, 'rows': [
             {**row_request['rows'][0], 'output_count': 1, 'aspect_ratios': ['original', '1:1']},
@@ -234,7 +235,7 @@ def test_plan_processing_limit_configuration_and_enforcement(setup):
         for endpoint in ['/api/generate/preview', '/api/generate/multi-image']:
             response = user.post(endpoint, json=request, headers={'Idempotency-Key': f'limit-{mode}'})
             assert response.status_code == 422, response.text
-            assert '最大处理数为 2' in response.json()['detail']
+            assert '最大处理数为 2' in response.json()['detail'] or '最多上传 2 张' in response.json()['detail']
     with store.transaction() as db:
         credits.begin(db)
         subscriptions.assign(db, ident, 'weekly')

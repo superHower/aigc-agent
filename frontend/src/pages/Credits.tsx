@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { ArrowLeftOutlined, ArrowRightOutlined } from '@ant-design/icons'
 import { Alert, Button, Card, Empty, Space, Statistic, Table, Tag, Typography } from 'antd'
 import { api, promptError } from '../api/client'
 import { AppHeader } from '../components/AppHeader'
@@ -14,6 +15,7 @@ export const issuance = (id: string) => ({ ordinary: '无', weekly: '立即到�
 const labels: Record<string, string> = { grant: '发放', freeze: '冻结', settle: '成功扣费', release: '释放', expire: '到期', adjust: '管理员调整' }
 const sources: Record<string, string> = { membership: '会员赠送积分', paid: '通用积分包', adjustment: '客服充值通用积分', trial: '注册 / 体验赠送积分' }
 export function Credits() {
+  const planRail = useRef<HTMLDivElement>(null)
   const [balance, setBalance] = useState<{ available: number; frozen: number; abnormal_frozen: number; lots: Lot[] } | null>(null)
   const [entries, setEntries] = useState<Entry[]>([])
   const [offset, setOffset] = useState(0)
@@ -24,43 +26,49 @@ export function Credits() {
       setBalance(account.data); setEntries(ledger.data.items); setRecharge(center.data); setError('')
     }).catch(reason => setError(promptError(reason)))
   }, [offset])
-  return <div className="app-shell"><AppHeader /><main className="workspace-content"><Space direction="vertical" className="page-stack" size="large">
+  const plans = [...(recharge?.plans ?? [])].sort((a, b) => Number(b.id === 'ordinary') - Number(a.id === 'ordinary') || b.cost - a.cost)
+  const paidCosts = [...new Set(plans.filter(plan => plan.id !== 'ordinary').map(plan => plan.cost))].sort((a, b) => b - a)
+  const tier = (plan: Plan) => plan.id === 'ordinary' ? 'white' : ['blue', 'green', 'yellow', 'red', 'black'][Math.min(paidCosts.indexOf(plan.cost), 4)]
+  return <div className="app-shell"><AppHeader /><main className="workspace-content recharge-page"><Space direction="vertical" className="page-stack" size="large">
+    {/* <div className="recharge-page-heading"><div><span className="recharge-eyebrow">创作能量站</span><h1>让灵感，持续发生。</h1><p>选择适合你的套餐，让每一份积分创造更多可能。</p></div><span className="recharge-heading-mark" aria-hidden="true">✦</span></div> */}
     {error && <Alert type="error" message={error} />}
     <FrozenCreditsNotice amount={balance?.abnormal_frozen ?? 0} abnormal />
     {recharge?.newcomer_offers.map(offer => <NewcomerOffer key={offer.plan.id} offer={offer} serviceUrl={recharge?.customer_service_url} />)}
-    <Card title={<span className="branded-card-title"><BrandIcon />充值中心</span>} loading={!balance}>
+    <Card className="recharge-overview" title={<span className="branded-card-title"><BrandIcon />充值中心</span>} loading={!balance}>
       <div className="recharge-layout">
         <div className="recharge-summary">
-          <CreditBreakdown lots={balance?.lots} loading={!balance} />
-          <Space size="large" wrap>
+          <Space className="recharge-metrics" size="large" wrap>
             <Statistic title="可用积分" value={balance?.available ?? 0} />
             <Statistic title="当前套餐" value={recharge?.current_plan.name ?? '—'} />
             <Statistic title="每张消耗积分" value={recharge?.current_plan.cost ?? 25} />
           </Space>
+          <CreditBreakdown lots={balance?.lots} loading={!balance} />
           <div className="recharge-topup-callout"><Typography.Text>积分可以随时充值</Typography.Text><strong>1 元 = 100 积分</strong></div>
           <Typography.Paragraph>会员到期：{recharge?.expires_at ? new Date(recharge.expires_at).toLocaleString() : '未开通'}</Typography.Paragraph>
         </div>
         <div className="recharge-service"><Typography.Title level={4}>联系客服微信</Typography.Title><Typography.Paragraph type="secondary">充值、开通会员或有任何问题，请添加客服微信。</Typography.Paragraph>{recharge?.customer_service_url ? <img src={recharge.customer_service_url} alt="客服微信二维码" /> : <Alert type="info" message="客服微信图片暂未配置，请联系管理员。" />}</div>
       </div>
     </Card>
-    <Card title="套餐介绍" loading={!recharge && !error}>
-      <div className="plan-grid">
-        {recharge?.plans.map(plan => <article key={plan.id} className={`plan-card${plan.id === recharge.current_plan.id ? ' plan-card-current' : ''}`}>
+    <Card className="recharge-plans" title={<div className="recharge-section-title">套餐介绍<span>更低消耗，更多创作</span></div>} extra={<Space><Button aria-label="向左浏览套餐" icon={<ArrowLeftOutlined />} onClick={() => planRail.current?.scrollBy({ left: -350, behavior: 'smooth' })} /><Button aria-label="向右浏览套餐" icon={<ArrowRightOutlined />} onClick={() => planRail.current?.scrollBy({ left: 350, behavior: 'smooth' })} /></Space>} loading={!recharge && !error}>
+      <div className="plan-grid" ref={planRail} tabIndex={0} role="region" aria-label="套餐列表，可横向滚动">
+        {plans.map(plan => <article key={plan.id} className={`plan-card plan-tier-${tier(plan)}${plan.id === recharge?.current_plan.id ? ' plan-card-current' : ''}`}>
+          <div className="plan-tier-label">{plan.id === 'ordinary' ? '免费体验' : `会员方案 · ${String(paidCosts.indexOf(plan.cost) + 1).padStart(2, '0')}`}</div>
           <div className="plan-card-heading">
             <Typography.Title level={3}>{plan.name}</Typography.Title>
-            {plan.id === recharge.current_plan.id && <Tag color="processing">当前套餐</Tag>}
+            {plan.id === recharge?.current_plan.id && <Tag>当前套餐</Tag>}
           </div>
-          <Statistic className="plan-price" title="会员费" prefix="¥" value={plan.price_cents / 100} precision={2} />
+          <div className="plan-price-row"><Statistic className="plan-price" title="会员费" prefix="¥" value={plan.price_cents / 100} precision={2} /><span>{plan.duration_days ? `/ ${plan.duration_days} 天` : '免费使用'}</span></div>
           <dl className="plan-details">
             <div><dt>最大处理数</dt><dd>{plan.max_processing_count} <span>张 / 次</span></dd></div>
             <div><dt>每张消耗</dt><dd>{plan.cost.toLocaleString()} <span>积分 / 张</span></dd></div>
             <div><dt>赠送积分</dt><dd>{plan.credits.toLocaleString()} <span>积分</span></dd></div>
-            <div className="plan-output"><dt>预计可做</dt><dd>{plan.cost ? Math.floor(plan.credits / plan.cost).toLocaleString() : 0} <span>张图</span></dd></div>
+            <div className="plan-output"><dt>预计可做</dt><dd>{plan.cost ? `${Math.floor(plan.credits / plan.cost).toLocaleString()}～${Math.floor(plan.credits / (plan.cost / 2)).toLocaleString()}` : 0} <span>张图</span></dd></div>
             {/* <div><dt>套餐内不额外充值</dt><dd>{Math.floor(plan.credits / plan.cost) > 0 ? `约 ¥${(plan.price_cents / 100 / Math.floor(plan.credits / plan.cost)).toFixed(4)}` : '—'} <span>/ 张</span></dd></div> */}
           </dl>
         </article>)}
       </div>
       {recharge && !recharge.plans.length && <Empty description="暂无套餐" />}
+      <Typography.Paragraph type="secondary">预计可做张数按常规～省积分模式计算，省积分模式速度较慢。</Typography.Paragraph>
       <Typography.Paragraph className="plan-refund-note" type="secondary">退款按未使用会员积分比例计算；已使用积分不退，赠送积分不折现，到期作废。通用积分包按未使用积分 ÷ 100 折算退款，请联系客服处理。</Typography.Paragraph>
     </Card>
     <Card title="积分来源"><Table rowKey="id" dataSource={balance?.lots} pagination={false} columns={[{ title: '来源', dataIndex: 'source', render: (v: string) => sources[v] ?? v }, { title: '可用', dataIndex: 'available' }, ...(balance?.abnormal_frozen ? [{ title: '冻结', dataIndex: 'frozen' }] : []), { title: '到期时间', dataIndex: 'expires_at', render: (v: string | null) => v ? new Date(v).toLocaleString() : '永久有效' }]} /></Card>

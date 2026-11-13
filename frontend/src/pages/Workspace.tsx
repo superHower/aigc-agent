@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Alert, Button, Card, Checkbox, ConfigProvider, InputNumber, Layout, Modal, Progress, Skeleton, Space, Table, Tag, Typography, message } from 'antd'
+import { Alert, Button, Card, Checkbox, ConfigProvider, InputNumber, Layout, Modal, Progress, Radio, Skeleton, Space, Table, Tag, Typography, message } from 'antd'
 import { BrandLoading } from '../components/Brand'
 import { PreviewImage } from '../components/PreviewImage'
 import type { UploadProps } from 'antd'
@@ -41,7 +41,10 @@ export function Workspace({ readOnly = false }: { readOnly?: boolean }) {
   const [uploading, setUploading] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [available, setAvailable] = useState<number | null>(null)
-  const [cost, setCost] = useState(20)
+  const [baseCost, setCost] = useState(20)
+  const [generationMode, setGenerationMode] = useState<'standard' | 'economy'>('standard')
+  const cost = generationMode === 'economy' ? baseCost / 2 : baseCost
+  const retryCost = task?.generation_mode === 'economy' ? baseCost / 2 : baseCost
   const [limit, setLimit] = useState(50)
   const [dirty, setDirty] = useState(false)
   const hydrated = useRef<string | null>(null)
@@ -87,7 +90,7 @@ export function Workspace({ readOnly = false }: { readOnly?: boolean }) {
       if (!active) return
       const remap = (key: string) => restored.get(key)?.file_id ?? key
       setFiles(draft.files.map(file => restored.get(file.id)!)); setReferences(draft.references.map(file => restored.get(file.id)!))
-      setPrompt(draft.prompt); setRatios(draft.ratios); setCount(draft.count)
+      setGenerationMode(draft.generationMode ?? 'standard'); setPrompt(draft.prompt); setRatios(draft.ratios); setCount(draft.count)
       setOverrides(Object.fromEntries(Object.entries(draft.overrides).map(([key, value]) => [remap(key), value as Overrides])))
       setRowIds(Object.fromEntries(Object.entries(draft.rowIds).map(([key, value]) => [remap(key), remap(value)])))
       setRowCopies(Object.fromEntries(Object.entries(draft.rowCopies).map(([key, value]) => [remap(key), value])))
@@ -108,6 +111,7 @@ export function Workspace({ readOnly = false }: { readOnly?: boolean }) {
     if (!task || task.id !== id || hydrated.current === id) return
     hydrated.current = id
     const displayFile = (source: string, name: string) => ({ ...uploaded(source, name), url: task.file_urls?.[source] ?? `/api/files/${source}` })
+    setGenerationMode(task.generation_mode ?? 'standard')
     const snapshot = task.workspace
     const ids = snapshot?.source_ids ?? [...new Set(task.jobs.map(job => job.source_id).filter(Boolean))]
     setFiles(ids.map(source => displayFile(source, task.jobs.find(job => job.source_id === source)?.source_filename ?? source)))
@@ -225,13 +229,13 @@ export function Workspace({ readOnly = false }: { readOnly?: boolean }) {
           if (!blob) throw new Error('本地图片已失效，请重新选择后登录')
           return { id: item.file_id, name: item.filename, blob }
         })
-        const draft: GuestDraft = { files: serialize(files), references: serialize(references), prompt, ratios, count, overrides, rowIds, rowCopies }
+        const draft: GuestDraft = { files: serialize(files), references: serialize(references), prompt, ratios, count, overrides, rowIds, rowCopies, generationMode }
         await saveGuestDraft(draft)
         message.info('草稿已保存，请登录后继续创作')
         navigate('/login?next=%2Fworkspace')
         return
       }
-      const payload = { mode: files.length ? references.length ? 'reference' : 'shared' : 'free',
+      const payload = { generation_mode: generationMode, mode: files.length ? references.length ? 'reference' : 'shared' : 'free',
         source_ids: files.map(file => file.file_id), reference_file_ids: references.map(file => file.file_id),
         prompt, aspect_ratios: ratios.length ? ratios : ['original'], output_count: count ?? 1,
         rows: rows.map(({ id: rowId, source_id, prompt: text, aspect_ratios, output_count, overrides: own }) => ({ id: rowId, source_id, prompt: text, aspect_ratios, output_count, overridden_fields: Object.keys(own).filter(field => own[field as keyof Overrides] !== undefined) })), quality: 'high' }
@@ -248,7 +252,7 @@ export function Workspace({ readOnly = false }: { readOnly?: boolean }) {
     if (readOnly) return
     if (!task) return
     const amount = task.jobs.filter(job => ['failed', 'cancelled'].includes(job.status)).length
-    Modal.confirm({ title: '付费重试所有失败步骤', content: `重新提交 ${amount} 张失败或取消的图片。${isAdmin ? '' : `预计消耗 ${amount * cost} 积分。`}本次付费重试不受自动失败重试上限限制。`,
+    Modal.confirm({ title: '付费重试所有失败步骤', content: `重新提交 ${amount} 张失败或取消的图片。${isAdmin ? '' : `预计消耗 ${amount * retryCost} 积分。`}本次付费重试不受自动失败重试上限限制。`,
       okText: '确认重试', cancelText: '取消', onOk: async () => {
         try { await retryTask(task.id); refresh() } catch (reason) { message.error(promptError(reason)); throw reason }
       } })
@@ -261,7 +265,7 @@ export function Workspace({ readOnly = false }: { readOnly?: boolean }) {
     const amount = row.aspect_ratios.length * row.output_count
     if (!isAdmin && amount > limit) { message.warning(`此步骤预计生成 ${amount} 张，超过套餐上限 ${limit} 张`); return }
     const key = idempotencyKey()
-    Modal.confirm({ title: '重试整个步骤', content: `按此行当前提示词、${row.aspect_ratios.length} 种比例和每种 ${row.output_count} 张，重新生成共 ${amount} 张图片。使用本任务原参考图，提交成功后替换此步骤的全部原结果，展示与 ZIP 下载只包含新结果。${isAdmin ? '' : `预计消耗 ${amount * cost} 积分。`}`,
+    Modal.confirm({ title: '重试整个步骤', content: `按此行当前提示词、${row.aspect_ratios.length} 种比例和每种 ${row.output_count} 张，重新生成共 ${amount} 张图片。使用本任务原参考图，提交成功后替换此步骤的全部原结果，展示与 ZIP 下载只包含新结果。${isAdmin ? '' : `预计消耗 ${amount * retryCost} 积分。`}`,
       okText: '重试此步骤', cancelText: '取消', onOk: async () => {
         try {
           await api.post(`/task/${task!.id}/rows/rerun`, { id: row.id, source_id: row.source_id, prompt: row.prompt, aspect_ratios: row.aspect_ratios, output_count: row.output_count }, { headers: { 'Idempotency-Key': key } })
@@ -289,7 +293,7 @@ export function Workspace({ readOnly = false }: { readOnly?: boolean }) {
         <WorkspaceUpload title="待处理图片（可选）" files={files} limit={isAdmin ? Number.MAX_SAFE_INTEGER : limit} uploadProps={uploadProps(false)} onRemove={source => { setFiles(previous => previous.filter(file => file.file_id !== source)); setDirty(true) }} compact />
         <Card title="全局设置" className="panel-card"><div className="creation-settings-columns">
           <div className="creation-prompt-settings"><PromptTemplatePicker disabled={readOnly} value={prompt} onChange={value => { setPrompt(value); setDirty(true) }} /><ReferencePromptInput disabled={readOnly} value={prompt} onChange={value => { setPrompt(value); setDirty(true) }} references={references} />{!readOnly && files.length === 1 && references.length > 1 && <Alert type="info" showIcon message="试试在提示词中输入「参考图X」，用「一键参考」自动为每张参考图创建步骤，省去逐张填写。" />}{!id && files.length === 1 && references.length > 0 && prompt.includes('参考图X') && <Button disabled={uploading || submitting} onClick={expandReferences}>一键参考</Button>}</div>
-          <div className="creation-generation-settings"><Checkbox.Group options={ratioOptions} value={ratios} onChange={values => { setRatios(values.map(String)); setDirty(true) }} /><Space><Typography.Text>每种比例创作数量</Typography.Text><InputNumber aria-label="全局创作数量" min={1} precision={0} value={count} onChange={value => { setCount(value); setDirty(true) }} /></Space><Typography.Text type="secondary">全局设置只更新未单独设置的字段。{!!user && !isAdmin && `所有步骤的比例数 × 创作数量合计最多 ${limit} 张。`}</Typography.Text>{!!user && !isAdmin && total > limit && <Alert type="warning" message={`预计生成 ${total} 张，超过套餐最大处理张数 ${limit} 张，请调整列表中的比例、数量或步骤行数。`} />}<Space wrap><Button type="primary" loading={submitting} disabled={readOnly || !valid || uploading || active || (!!id && !task) || (!!user && !isAdmin && (available === null || available < total * cost))} onClick={() => void generate()}>{!user ? '登录并生成' : id ? '再次创作（新任务）' : '提交创作任务'}</Button><Typography.Text>预计 {total} 张{!!user && !isAdmin && ` · ${total * cost} 积分`}</Typography.Text>{!readOnly && user && <Link to="/tasks">任务历史</Link>}{id && <Link to={readOnly ? "/workspace?fresh=1" : "/workspace"}>新建创作</Link>}</Space></div>
+          <div className="creation-generation-settings"><div><Typography.Text>生成模式</Typography.Text><Radio.Group disabled={readOnly} value={generationMode} onChange={e => { setGenerationMode(e.target.value); setDirty(true) }} style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 }}><Radio.Button value="standard">常规{user && !isAdmin ? ` · ${baseCost} 积分/张` : ''}</Radio.Button><Radio.Button value="economy">省积分{user && !isAdmin ? ` · ${baseCost / 2} 积分/张` : ''}</Radio.Button></Radio.Group><Typography.Text type="secondary">省积分模式积分减半，速度较慢。</Typography.Text></div><Checkbox.Group options={ratioOptions} value={ratios} onChange={values => { setRatios(values.map(String)); setDirty(true) }} /><Space><Typography.Text>每种比例创作数量</Typography.Text><InputNumber aria-label="全局创作数量" min={1} precision={0} value={count} onChange={value => { setCount(value); setDirty(true) }} /></Space><Typography.Text type="secondary">全局设置只更新未单独设置的字段。{!!user && !isAdmin && `所有步骤的比例数 × 创作数量合计最多 ${limit} 张。`}</Typography.Text>{!!user && !isAdmin && total > limit && <Alert type="warning" message={`预计生成 ${total} 张，超过套餐最大处理张数 ${limit} 张，请调整列表中的比例、数量或步骤行数。`} />}<Space wrap><Button type="primary" loading={submitting} disabled={readOnly || !valid || uploading || active || (!!id && !task) || (!!user && !isAdmin && (available === null || available < total * cost))} onClick={() => void generate()}>{!user ? '登录并生成' : id ? '再次创作（新任务）' : '提交创作任务'}</Button><Typography.Text>预计 {total} 张{!!user && !isAdmin && ` · ${total * cost} 积分`}</Typography.Text>{!readOnly && user && <Link to="/tasks">任务历史</Link>}{id && <Link to={readOnly ? "/workspace?fresh=1" : "/workspace"}>新建创作</Link>}</Space></div>
         </div></Card>
       </div>
       <Card title="处理步骤列表" className="panel-card creation-comparison" extra={<Typography.Text type="secondary">{rows.length} 个创作步骤</Typography.Text>}>

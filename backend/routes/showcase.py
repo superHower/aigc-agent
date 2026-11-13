@@ -148,8 +148,8 @@ def case_detail(task_id: str, request: Request):
                            'cancel_requested': False, 'error': None, 'duration_seconds': durations.get(job['id'])})
     snapshot = rule.get('workspace')
     if snapshot:
-        snapshot = {key: snapshot[key] for key in ('rows', 'source_ids', 'reference_file_ids', 'prompt', 'aspect_ratios', 'output_count') if key in snapshot}
-    return {**data, 'jobs': public_jobs, 'workspace': snapshot, 'user_prompt': data['prompt'],
+        snapshot = {key: snapshot[key] for key in ('rows', 'source_ids', 'reference_file_ids', 'prompt', 'aspect_ratios', 'output_count', 'generation_mode') if key in snapshot}
+    return {**data, 'generation_mode': rule.get('generation_mode', 'standard'), 'jobs': public_jobs, 'workspace': snapshot, 'user_prompt': data['prompt'],
             'file_urls': {ident: asset(ident) for ident in files},
             'total_jobs': len(jobs), 'completed_jobs': sum(j['status'] == 'done' for j in jobs),
             'failed_jobs': sum(j['status'] == 'failed' for j in jobs), 'cancelled_jobs': sum(j['status'] == 'cancelled' for j in jobs),

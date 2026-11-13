@@ -54,17 +54,25 @@ def assign(db, user_id, plan_id):
     return end.isoformat()
 
 
-def pricing(db, user_id, quantity):
+def image_cost(cost, mode='standard'):
+    if mode == 'economy':
+        return cost / 2
+    return cost
+
+
+def pricing(db, user_id, quantity, mode='standard'):
     sub = sync(db, user_id)
     if not sub:
         cost = db.execute("SELECT cost FROM membership_plans WHERE id='ordinary'").fetchone()['cost']
+        cost = image_cost(cost, mode)
         check_daily(db, user_id, quantity * cost)
         return cost, None, None
     plan = json.loads(sub['snapshot'])
     now = utc_now()
     period = db.execute('SELECT * FROM membership_periods WHERE subscription_id=? AND starts_at<=? AND expires_at>?', (sub['id'], now, now)).fetchone()
-    check_daily(db, user_id, quantity * plan['cost'])
-    return plan['cost'], sub['id'], period['id']
+    cost = image_cost(plan['cost'], mode)
+    check_daily(db, user_id, quantity * cost)
+    return cost, sub['id'], period['id']
 
 
 def processing_limit(db, user_id):

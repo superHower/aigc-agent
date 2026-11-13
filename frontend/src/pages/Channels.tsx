@@ -9,6 +9,7 @@ export function Channels() {
   const [saving, setSaving] = useState(false)
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState<Channel>()
+  const [copying, setCopying] = useState(false)
   const [form] = Form.useForm<ChannelInput>()
   const load = async () => {
     setLoading(true)
@@ -16,10 +17,11 @@ export function Channels() {
     finally { setLoading(false) }
   }
   useEffect(() => { void load() }, [])
-  const edit = (channel?: Channel) => {
-    setEditing(channel)
+  const edit = (channel?: Channel, copy = false) => {
+    setEditing(copy ? undefined : channel)
+    setCopying(copy)
     form.resetFields()
-    form.setFieldsValue(channel ? { ...channel, channel_type: channel.channel_type ?? 'image', enabled: Boolean(channel.enabled), api_key: '' } : { channel_type: 'image', concurrency: 3, timeout: 30, enabled: true, remark: '', api_key: '' })
+    form.setFieldsValue(channel ? { ...channel, name: copy ? '' : channel.name, provider: channel.provider ?? 'standard', channel_type: channel.channel_type ?? 'image', enabled: Boolean(channel.enabled), api_key: '' } : { provider: 'standard', channel_type: 'image', concurrency: 3, timeout: 30, enabled: true, remark: '', api_key: '' })
     setOpen(true)
   }
   const save = async () => {
@@ -34,9 +36,10 @@ export function Channels() {
   }
   return <Layout className="app-shell"><AppHeader /><Layout.Content className="workspace-content">
     <Card title="渠道管理" extra={<Space><Button loading={loading} onClick={() => void load()}>刷新</Button><Button type="primary" onClick={() => edit()}>新增渠道</Button></Space>}>
-      <Alert type="info" showIcon message="批量任务自动平均分配到所有可用渠道。每个渠道单独控制并发，多个任务共享该渠道额度。渠道异常后立即暂停使用，检查配置或充值后点击恢复。配置修改从后续任务生效。" style={{ marginBottom: 16 }} />
+      <Alert type="info" showIcon message="任务只分配到所选生成模式对应的服务商渠道，每个渠道独立控制并发。省积分渠道遇到超时会优先恢复原请求；密钥等配置异常请检查后恢复。配置修改从后续任务生效。" style={{ marginBottom: 16 }} />
       <Table<Channel> rowKey="id" loading={loading} dataSource={items} scroll={{ x: 1050 }} columns={[
         { title: '渠道名称', dataIndex: 'name' },
+        { title: '服务商', dataIndex: 'provider', render: value => value === 'economy' ? <Tag color="gold">新服务商 · 省积分</Tag> : <Tag>原服务商 · 常规</Tag> },
         { title: '模型', dataIndex: 'model' },
         { title: '类型', dataIndex: 'channel_type', render: (value: Channel['channel_type']) => <Tag color={value === 'video' ? 'purple' : 'green'}>{value === 'video' ? '视频' : '图片'}</Tag> },
         { title: 'API 地址', dataIndex: 'base_url', ellipsis: true },
@@ -45,12 +48,13 @@ export function Channels() {
         { title: '超时', render: (_, row) => `${row.timeout} 秒`, width: 90 },
         { title: '备注', dataIndex: 'remark', ellipsis: true },
         { title: '状态', render: (_, row) => <Space direction="vertical"><Tag color={row.last_error ? 'error' : row.enabled ? 'success' : 'default'}>{row.last_error ? '异常' : row.enabled ? '可用' : '已停用'}</Tag>{row.last_error && <span>{row.last_error}</span>}</Space> },
-        { title: '操作', width: 210, render: (_, row) => <Space wrap><Button size="small" onClick={() => edit(row)}>编辑</Button>{row.last_error && <Button size="small" onClick={() => void act(() => resetChannel(row.id))}>恢复</Button>}<Popconfirm title="删除此渠道？" onConfirm={() => act(() => deleteChannel(row.id))}><Button size="small" danger>删除</Button></Popconfirm></Space> },
+        { title: '操作', width: 260, render: (_, row) => <Space wrap><Button size="small" onClick={() => edit(row)}>编辑</Button><Button size="small" onClick={() => edit(row, true)}>复制</Button>{row.last_error && <Button size="small" onClick={() => void act(() => resetChannel(row.id))}>恢复</Button>}<Popconfirm title="删除此渠道？" onConfirm={() => act(() => deleteChannel(row.id))}><Button size="small" danger>删除</Button></Popconfirm></Space> },
       ]} />
     </Card>
-    <Modal title={editing ? '编辑渠道' : '新增渠道'} open={open} onCancel={() => setOpen(false)} onOk={() => void save()} confirmLoading={saving} okText="保存" cancelText="取消">
+    <Modal title={editing ? '编辑渠道' : copying ? '复制渠道' : '新增渠道'} open={open} onCancel={() => setOpen(false)} onOk={() => void save()} confirmLoading={saving} okText="保存" cancelText="取消">
       <Form form={form} layout="vertical">
         <Form.Item name="name" label="渠道名称" rules={[{ required: true, whitespace: true }]}><Input maxLength={100} /></Form.Item>
+        <Form.Item name="provider" label="服务商" rules={[{ required: true }]}><Select options={[{ value: 'standard', label: '原服务商（常规）' }, { value: 'economy', label: '新服务商（省积分，仅图片）' }]} /></Form.Item>
         <Form.Item name="model" label="模型名称" rules={[{ required: true, whitespace: true }]}><Input placeholder="例如 gpt-image-1" maxLength={200} /></Form.Item>
         <Form.Item name="channel_type" label="类型" rules={[{ required: true }]}><Select onChange={value => { if (value === 'video') form.setFieldsValue({ model: 'minimax-h3', base_url: 'https://api.88api.ai/v1', timeout: 120 }) }} options={[{ value: 'image', label: '图片' }, { value: 'video', label: '视频（MiniMax H3）' }]} /></Form.Item>
         <Form.Item name="base_url" label="API 地址" rules={[{ required: true }, { type: 'url' }]}><Input placeholder="https://example.com/v1" /></Form.Item>

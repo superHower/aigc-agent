@@ -1,7 +1,8 @@
 import json
+from datetime import date, timedelta
 from uuid import uuid4
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from backend.db.task_store import utc_now
@@ -12,27 +13,40 @@ router = APIRouter(prefix='/api/admin', tags=['admin'])
 
 
 @router.get('/users')
-def users(request: Request, limit: int = 50, offset: int = 0, email: str = ''):
+def users(request: Request, limit: int = 50, offset: int = 0, email: str = '', query: str = Query('', max_length=254), category: str = '', plan_id: str = '', sort: str = 'created', start_date: date | None = None, end_date: date | None = None, timezone_offset: int = Query(0, ge=-840, le=840)):
     require_admin(request)
     if not 1 <= limit <= 100 or offset < 0:
         raise HTTPException(422, '分页参数不正确')
-    with request.app.state.store.transaction() as db:
-        from backend.services import credits
-        credits.begin(db)
-        for row in db.execute('SELECT user_id FROM credit_accounts').fetchall():
-            credits.expire(db, row['user_id'])
-        where = ' WHERE u.email=?' if email else ''
-        params = (email.strip().lower(),) if email else ()
-        items = [dict(r) for r in db.execute('SELECT u.id,u.username,u.email,u.role,u.disabled,u.membership_expires_at,u.created_at,COALESCE(c.available,0) AS available,COALESCE(c.frozen,0) AS frozen FROM users u LEFT JOIN credit_accounts c ON c.user_id=u.id'+where+' ORDER BY u.created_at DESC,u.id LIMIT ? OFFSET ?', (*params, limit, offset))]
-        from backend.services.subscriptions import account_plan
-        for item in items:
-            item.update(account_plan(db, item['id']))
-            item['total_credits'] = item['available'] + item['frozen']
-            breakdown = db.execute('''SELECT COALESCE(SUM(CASE WHEN source='membership' THEN available ELSE 0 END),0) AS gifted_available,
-                COALESCE(SUM(CASE WHEN source<>'membership' THEN available ELSE 0 END),0) AS general_available
-                FROM credit_lots WHERE user_id=?''', (item['id'],)).fetchone()
-            item.update(dict(breakdown))
-        return {'items': items, 'total': db.execute('SELECT COUNT(*) FROM users u'+where, params).fetchone()[0]}
+    from backend.services.business_analytics import bounds, list_people
+    last = end_date or date.today()
+    start, end = bounds(start_date or last-timedelta(days=6), last, timezone_offset)
+    return list_people(request.app.state.store, start, end, limit, offset, query, email, category, plan_id, sort)
+
+
+@router.get('/user-analytics')
+def user_analytics(request: Request, start_date: date, end_date: date, timezone_offset: int = Query(0, ge=-840, le=840)):
+    require_admin(request)
+    from backend.services.business_analytics import audience, bounds
+    return audience(request.app.state.store, *bounds(start_date, end_date, timezone_offset))
+
+
+@router.get('/users/{user_id}/detail')
+def user_detail(user_id: str, request: Request, start_date: date, end_date: date, timezone_offset: int = Query(0, ge=-840, le=840)):
+    require_admin(request)
+    from backend.services.business_analytics import bounds, list_people, instant
+    start, end = bounds(start_date, end_date, timezone_offset)
+    store = request.app.state.store
+    people = list_people(store, start, end, person=user_id)
+    if not people['items']:
+        raise HTTPException(404, '用户不存在')
+    trend = { (start+timedelta(days=i)).date(): 0 for i in range((end-start).days) }
+    with store.transaction() as db:
+        tasks = [dict(r) for r in db.execute('SELECT id,status,created_at FROM tasks WHERE owner_id=? ORDER BY created_at DESC,id LIMIT 10', (user_id,))]
+        orders = [dict(r) for r in db.execute('SELECT id,package_name,price_cents,status,credited_at,created_at FROM orders WHERE user_id=? ORDER BY created_at DESC,id LIMIT 10', (user_id,))]
+        entries = [dict(r) for r in db.execute('SELECT id,event,available_delta,frozen_delta,created_at FROM credit_entries WHERE user_id=? ORDER BY created_at DESC,id LIMIT 20', (user_id,))]
+        for row in db.execute("SELECT created_at,frozen_delta FROM credit_entries WHERE user_id=? AND event='settle' AND julianday(created_at)>=julianday(?) AND julianday(created_at)<julianday(?)", (user_id, start.isoformat(), end.isoformat())):
+            trend[instant(row['created_at']).astimezone(start.tzinfo).date()] += -row['frozen_delta']
+    return dict(user=people['items'][0], tasks=tasks, orders=orders, entries=entries, trend=[dict(label=d.strftime('%m-%d'), consumed=v) for d,v in trend.items()])
 
 
 class EmailBinding(BaseModel):

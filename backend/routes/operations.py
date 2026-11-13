@@ -15,6 +15,22 @@ from backend.services import membership
 
 router = APIRouter(tags=['operations'])
 
+
+@router.get('/api/admin/overview')
+def business_overview(request: Request, start_date: date, end_date: date, timezone_offset: int = Query(0, ge=-840, le=840)):
+    require_admin(request)
+    from backend.services.business_analytics import bounds, overview
+    start, end = bounds(start_date, end_date, timezone_offset)
+    store = request.app.state.store
+    result = overview(store, start, end)
+    result['previous'] = overview(store, start-(end-start), start)['summary']
+    # ChannelStore applies the same availability rules used at submission time.
+    channels = request.app.state.channels
+    result['alerts']['channels'] = len([c for c in channels.list() if not c['enabled'] or c['last_error']])
+    result['alerts']['unavailable_modes'] = [m for m in ('standard', 'economy') if not channels.available(provider=m)]
+    result['updated_at'] = utc_now()
+    return result
+
 IMAGE_SUFFIXES = {'.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.tif', '.tiff'}
 
 
@@ -117,14 +133,18 @@ def usage(request: Request, period: Literal['day', 'week', 'month'] = 'week', se
 
 @router.get('/api/admin/audit')
 @router.get('/api/admin/attempts')
-def records(request: Request, limit: int = 50, offset: int = 0, target_id: str | None = Query(default=None, max_length=128)):
+def records(request: Request, limit: int = 50, offset: int = 0, target_id: str | None = Query(default=None, max_length=128), channel_id: str | None = Query(default=None, max_length=128)):
     require_admin(request)
     if not 1 <= limit <= 100 or offset < 0:
         raise HTTPException(422, '分页参数无效')
     audit = request.url.path.endswith('/audit')
     table, field = ('audit_logs', 'target_id') if audit else ('generation_attempts', 'job_id')
-    where = f' WHERE {field}=?' if target_id else ''
-    params = (target_id,) if target_id else ()
+    conditions, params = [], []
+    if target_id:
+        conditions.append(f'{field}=?'); params.append(target_id)
+    if channel_id and not audit:
+        conditions.append('channel_id=?'); params.append(channel_id)
+    where = ' WHERE '+' AND '.join(conditions) if conditions else ''
     with request.app.state.store.transaction() as db:
         total = db.execute('SELECT COUNT(*) FROM '+table+where, params).fetchone()[0]
         rows = db.execute('SELECT * FROM '+table+where+' ORDER BY '+('created_at' if audit else 'started_at')+' DESC,id LIMIT ? OFFSET ?', (*params, limit, offset))

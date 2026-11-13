@@ -1,5 +1,6 @@
 export type DraftFile = { id: string; name: string; blob: Blob }
 export type GuestDraft = {
+  generationMode?: 'standard' | 'economy';
   files: DraftFile[]; references: DraftFile[]; prompt: string; ratios: string[]; count: number | null;
   overrides: Record<string, object>; rowIds: Record<string, string>; rowCopies: Record<string, string[]>;
 }

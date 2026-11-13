@@ -19,6 +19,7 @@ class ChannelInput(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     model: str = Field(min_length=1, max_length=200)
     channel_type: str = Field(default='image')
+    provider: str = Field(default='standard', pattern='^(standard|economy)$')
     base_url: str = Field(min_length=1, max_length=2000)
     api_key: str = Field(default="", max_length=2000)
     remark: str = Field(default="", max_length=2000)
@@ -29,6 +30,8 @@ class ChannelInput(BaseModel):
 
     @model_validator(mode='after')
     def video_model(self):
+        if self.channel_type == 'video' and self.provider != 'standard':
+            raise ValueError('省积分服务商仅支持图片渠道')
         if self.channel_type == 'video' and self.model != 'minimax-h3':
             raise ValueError('视频渠道仅支持 minimax-h3')
         return self
@@ -78,6 +81,8 @@ class ChannelStore:
                 connection.execute('ALTER TABLE channels ADD COLUMN estimated_cost_cents INTEGER')
             if 'channel_type' not in columns(connection, 'channels'):
                 connection.execute("ALTER TABLE channels ADD COLUMN channel_type TEXT NOT NULL DEFAULT 'image'")
+            if 'provider' not in columns(connection, 'channels'):
+                connection.execute("ALTER TABLE channels ADD COLUMN provider TEXT NOT NULL DEFAULT 'standard'")
 
     def seed(self, settings) -> None:
         with self.store._connect() as connection:
@@ -114,7 +119,7 @@ class ChannelStore:
             if actor_id:
                 from backend.services.audit import log
                 # Never include keys, request addresses or upstream payloads in audit summaries.
-                log(connection, actor_id, 'channel_save', row['id'], {k: row[k] for k in ('name', 'model', 'channel_type', 'concurrency', 'timeout', 'enabled', 'estimated_cost_cents')})
+                log(connection, actor_id, 'channel_save', row['id'], {k: row[k] for k in ('name', 'model', 'provider', 'channel_type', 'concurrency', 'timeout', 'enabled', 'estimated_cost_cents')})
         return self.public(row)
 
     def delete(self, channel_id: str, actor_id=None) -> None:
@@ -133,12 +138,16 @@ class ChannelStore:
                 from backend.services.audit import log
                 log(connection, actor_id, 'channel_reset', channel_id)
 
-    def available(self, task_id: str | None = None, channel_type: str = 'image') -> list[dict]:
+    def available(self, task_id: str | None = None, channel_type: str = 'image', provider: str | None = None) -> list[dict]:
+        if provider is None and channel_type == 'image':
+            task = self.store.get_task(task_id) if task_id else None
+            import json
+            provider = json.loads(task['edit_rule']).get('generation_mode', 'standard') if task else 'standard'
         excluded = set()
         if task_id:
             with self.store._connect() as connection:
                 excluded = {row['channel_id'] for row in connection.execute('SELECT channel_id FROM task_channel_failures WHERE task_id=?', (task_id,))}
-        return [row for row in self.list() if row.get('channel_type', 'image') == channel_type and row["enabled"] and not row["last_error"] and row['id'] not in excluded]
+        return [row for row in self.list() if row.get('channel_type', 'image') == channel_type and (provider is None or row.get('provider', 'standard') == provider) and row["enabled"] and not row["last_error"] and row['id'] not in excluded]
 
 
 class FixedModel:
@@ -176,6 +185,9 @@ class ChannelPool:
             if key not in self.runtimes:
                 client = AsyncOpenAI(api_key=row["api_key"], base_url=row["base_url"], max_retries=0, timeout=row["timeout"])
                 editor = ImageEditor(client, FixedModel(row["model"]), self.data_dir / "snapshots", self.data_dir / "output")
+                if row.get('provider') == 'economy':
+                    from backend.services.economy_image import EconomyImageEditor
+                    editor = EconomyImageEditor(client, FixedModel(row['model']), self.data_dir / 'snapshots', self.data_dir / 'output', self.store.store, row)
                 self.runtimes[key] = ChannelRuntime(row, editor, asyncio.Semaphore(row["concurrency"]))
             runtime = self.runtimes[key]
             if task_id:
@@ -200,6 +212,10 @@ class ChannelPool:
 
     def trip(self, runtime: ChannelRuntime, exc: Exception):
         if runtime.broken.is_set():
+            return
+        if runtime.config.get('provider') == 'economy' and getattr(exc, 'status_code', None) not in (401, 403, 402):
+            # Request/temporary failures must not permanently disable this provider.
+            runtime.error = f"渠道「{runtime.config['name']}」暂未完成，重试会优先恢复原请求"
             return
         # Never persist raw upstream messages: they may contain credentials or request bodies.
         status = getattr(exc, "status_code", None)
@@ -244,7 +260,7 @@ class ChannelPool:
             request = asyncio.create_task(runtime.editor.edit(**kwargs))
             stopped = asyncio.create_task(runtime.broken.wait())
             try:
-                done, _ = await asyncio.wait({request, stopped}, timeout=runtime.config["timeout"], return_when=asyncio.FIRST_COMPLETED)
+                done, _ = await asyncio.wait({request, stopped}, timeout=1800 if runtime.config.get('provider') == 'economy' else runtime.config["timeout"], return_when=asyncio.FIRST_COMPLETED)
                 if runtime.broken.is_set():
                     raise ChannelUnavailable(runtime.error)
                 if request not in done:

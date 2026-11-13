@@ -20,10 +20,12 @@ export function Chart({
   option,
   label,
   height = 320,
+  onSelect,
 }: {
   option: EChartsCoreOption
   label: string
   height?: number
+  onSelect?: (name: string) => void
 }) {
   const element = useRef<HTMLDivElement>(null)
   const instance = useRef<echarts.EChartsType>()
@@ -40,6 +42,13 @@ export function Chart({
       instance.current = undefined
     }
   }, [])
+
+  useEffect(() => {
+    if (!onSelect) return
+    const handler = (event: unknown) => onSelect((event as { name: string }).name)
+    instance.current?.on('click', handler)
+    return () => { instance.current?.off('click', handler) }
+  }, [onSelect])
 
   useEffect(() => {
     instance.current?.setOption(

@@ -10,12 +10,12 @@ import { Login } from './pages/Login'
 import { PhoneAuth } from './pages/PhoneAuth'
 import { Credits } from './pages/Credits'
 import { Packages } from './pages/Packages'
-import { Users } from './pages/Users'
 import { AuthProvider, RequireAuth, useAuth } from './components/AuthProvider'
 import { Home } from './pages/Home'
 import { Cases } from './pages/Cases'
 
 const Operations = lazy(() => import('./pages/Operations').then(m => ({ default: m.Operations })))
+const Users = lazy(() => import('./pages/Users').then(m => ({ default: m.Users })))
 const OperationRecords = lazy(() => import('./pages/Operations').then(m => ({ default: m.OperationRecords })))
 function AppFrame({ children }: { children: ReactNode }) {
   const { user } = useAuth()
@@ -43,7 +43,7 @@ export function App() {
         <Route element={<RequireAuth admin />}>
           <Route path="/admin/cases" element={<Navigate to="/tasks" replace />} />
           <Route path="/admin" element={<Suspense fallback={<BrandLoading />}><Operations /></Suspense>} />
-          <Route path="/admin/users" element={<Users />} />
+          <Route path="/admin/users" element={<Suspense fallback={<BrandLoading />}><Users /></Suspense>} />
           <Route path="/admin/audit" element={<Suspense fallback={<BrandLoading />}><OperationRecords /></Suspense>} />
           <Route path="/admin/attempts" element={<Suspense fallback={<BrandLoading />}><OperationRecords attempts /></Suspense>} />
           <Route path="/admin/orders" element={<Navigate to="/admin/users" replace />} />

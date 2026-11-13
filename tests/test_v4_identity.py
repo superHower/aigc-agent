@@ -23,6 +23,10 @@ def identity_app(tmp_path, monkeypatch, request):
     for directory in ('source', 'masks'):
         (tmp_path / directory).mkdir()
     monkeypatch.setattr(app.state, 'store', store, raising=False)
+    from backend.services.channels import ChannelStore, ChannelInput
+    channels = ChannelStore(store)
+    channels.save(ChannelInput(name='test', model='image', base_url='https://example.com/v1', api_key='test'))
+    monkeypatch.setattr(app.state, 'channels', channels, raising=False)
     monkeypatch.setattr(app.state, 'settings', SimpleNamespace(data_dir=tmp_path, max_concurrency=3), raising=False)
     analyzer = Analyzer(store, tmp_path, SimpleNamespace(detect=lambda path: []))
     monkeypatch.setattr(app.state, 'analyzer', analyzer, raising=False)

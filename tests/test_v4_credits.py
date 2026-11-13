@@ -40,6 +40,21 @@ def amounts(store):
     return value['available'], value['frozen']
 
 
+def test_half_credit_freeze_release_retry_settlement(ledger):
+    job = dict(id='half_job', source_id='', step='custom_free', prompt='test', mask_path='', input_path='')
+    ledger.create_batch('half', [], {'generation_mode': 'economy', 'outputs': {'half_job': {'variant': True}}}, [job], owner_id='user', billable=True)
+    assert amounts(ledger) == (2.5, 0.5)
+    ledger.update_job('half_job', status='failed')
+    ledger.finalize_task('half')
+    assert amounts(ledger) == (3, 0)
+    assert credits.retry(ledger, 'user', 'half', None, 'half-retry')
+    assert amounts(ledger) == (2.5, 0.5)
+    ledger.update_job('half_job', status='done', output_path='unused')
+    ledger.finalize_task('half')
+    assert amounts(ledger) == (2.5, 0)
+    assert not credits.audit_balances(ledger)
+
+
 def test_abnormal_frozen_only_reports_ended_tasks(ledger):
     create(ledger, 'active', 1)
     assert credits.balance(ledger, 'user')['abnormal_frozen'] == 0

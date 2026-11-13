@@ -42,7 +42,7 @@ export function Tasks() {
     finally { setBusy(undefined) }
   }
   const [loading, setLoading] = useState(true)
-  const pageSize = 9
+  const pageSize = 24
   useEffect(() => {
     let active = true
     const controller = new AbortController()
@@ -62,7 +62,7 @@ export function Tasks() {
     void load()
     return () => { active = false; controller.abort() }
   }, [page, search, version, isAdmin])
-  return <div className="app-shell"><AppHeader /><main className="workspace-content"><Card title="任务历史" extra={<Link to="/workspace"><Button>返回工作台</Button></Link>}>
+  return <div className="app-shell"><AppHeader /><main className="workspace-content task-history-page"><Card title="任务历史" extra={<Link to="/workspace"><Button>返回工作台</Button></Link>}>
     <Space wrap style={{ marginBottom: 20 }}>
       <Select aria-label="任务状态" placeholder="任务状态" allowClear style={{ width: 150 }} value={search.get('status') || undefined} onChange={value => setFilter('status', value)} options={[['completed', '已完成'], ['partial_failed', '部分失败'], ['failed', '失败'], ['running', '处理中'], ['queued', '排队中'], ['cancelling', '取消中'], ['cancelled', '已取消']].map(([value, label]) => ({ value, label }))} />
       {isAdmin && <Select aria-label="优秀案例状态" placeholder="优秀案例状态" allowClear style={{ width: 170 }} value={search.get('showcase') || undefined} onChange={value => setFilter('showcase', value)} options={[{ value: 'yes', label: '已设为优秀案例' }, { value: 'no', label: '未设为优秀案例' }]} />}

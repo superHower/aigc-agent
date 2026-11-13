@@ -440,6 +440,10 @@ def test_ocr_then_independent_variants_and_retry_preserves_input(tmp_path):
 
 def test_api_without_ocr_and_zip_order(tmp_path, monkeypatch):
     store = TaskStore(tmp_path / "tasks.db")
+    from backend.services.channels import ChannelStore, ChannelInput
+    channels = ChannelStore(store)
+    channels.save(ChannelInput(name='test', model='image', base_url='https://example.com/v1', api_key='test', concurrency=10))
+    monkeypatch.setattr(app.state, 'channels', channels, raising=False)
     sources = make_sources(tmp_path, 3)
     for source in sources.values():
         store.register_file(source)

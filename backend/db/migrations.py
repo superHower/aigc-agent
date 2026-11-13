@@ -401,6 +401,37 @@ def migrate(store):
             db.execute("ALTER TABLE tasks ADD COLUMN showcase_title TEXT NOT NULL DEFAULT ''")
             stamp(db, 22)
 
+        if 23 not in applied:
+            db.execute('''CREATE TABLE image_provider_requests (
+                job_id TEXT PRIMARY KEY, channel_id TEXT NOT NULL, base_url TEXT NOT NULL,
+                key_hash TEXT NOT NULL, model TEXT NOT NULL, request_key TEXT NOT NULL,
+                payload TEXT NOT NULL, status TEXT NOT NULL, request_id TEXT NOT NULL,
+                result_json TEXT, execution_token TEXT
+            )''')
+            stamp(db, 23)
+
+        if 24 not in applied:
+            # Half-integer credit amounts are exactly representable in binary.
+            # SQLite's numeric affinity already preserves fractional values;
+            # PostgreSQL requires widening the ledger columns explicitly.
+            if db.postgres:
+                for table, names in (
+                    ('credit_accounts', ('available', 'frozen')),
+                    ('credit_lots', ('original', 'available', 'frozen')),
+                    ('credit_entries', ('available_delta', 'frozen_delta')),
+                    ('credit_allocations', ('amount',)),
+                ):
+                    for name in names:
+                        db.execute(f'ALTER TABLE {table} ALTER COLUMN {name} TYPE DOUBLE PRECISION USING {name}::double precision')
+            stamp(db, 24)
+
+        if 25 not in applied:
+            db.execute('CREATE INDEX IF NOT EXISTS idx_attempts_job_started ON generation_attempts(job_id,started_at)')
+            db.execute('CREATE INDEX IF NOT EXISTS idx_tasks_owner_created ON tasks(owner_id,created_at)')
+            db.execute('CREATE INDEX IF NOT EXISTS idx_credit_entries_event_created ON credit_entries(event,created_at)')
+            db.execute('CREATE INDEX IF NOT EXISTS idx_jobs_task_status ON jobs(task_id,status)')
+            stamp(db, 25)
+
 
 def stamp(db, version):
     from backend.db.task_store import utc_now

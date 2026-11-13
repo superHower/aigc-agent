@@ -288,8 +288,17 @@ class TaskManager:
             assigned = {}
             for group in (variants, prerequisites):
                 for index, job in enumerate(group):
-                    assigned[job["id"]] = channels[index % len(channels)]
-                    self.store.update_job(job["id"], channel_name=channels[index % len(channels)].config["name"])
+                    selected = channels[index % len(channels)]
+                    if rule.get('generation_mode') == 'economy':
+                        with self.store.transaction() as db:
+                            saved = db.execute('SELECT channel_id,status FROM image_provider_requests WHERE job_id=?', (job['id'],)).fetchone()
+                        if saved and saved['status'] not in ('failed', 'cancelled'):
+                            selected = next((channel for channel in channels if channel.config['id'] == saved['channel_id']), None)
+                            if selected is None:
+                                self.store.update_job(job['id'], status='failed', error='请恢复原省积分渠道后重试，原请求不会重复生成')
+                                continue
+                    assigned[job["id"]] = selected
+                    self.store.update_job(job["id"], channel_name=selected.config["name"])
             self.assignments[task_id] = assigned
         try:
             await _join_jobs(self._run_source_chain(task_id, source_id, jobs, rule) for source_id, jobs in source_jobs.items())

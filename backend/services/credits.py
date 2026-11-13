@@ -73,7 +73,11 @@ def balance(store, user_id):
 
 def reserve(db, user_id, job_ids):
     from backend.services.subscriptions import pricing
-    cost, subscription_id, period_id = pricing(db, user_id, len(job_ids))
+    if not job_ids:
+        return
+    task = db.execute('SELECT t.edit_rule FROM tasks t JOIN jobs j ON j.task_id=t.id WHERE j.id=?', (job_ids[0],)).fetchone()
+    mode = json.loads(task['edit_rule']).get('generation_mode', 'standard') if task else 'standard'
+    cost, subscription_id, period_id = pricing(db, user_id, len(job_ids), mode)
     expire(db, user_id)
     account = db.execute('SELECT * FROM credit_accounts WHERE user_id=?', (user_id,)).fetchone()
     if account['available'] < len(job_ids) * cost:

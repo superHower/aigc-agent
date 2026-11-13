@@ -101,6 +101,10 @@ def test_task_api_returns_step_references(tmp_path, monkeypatch):
     from backend.db.operations import bootstrap_admin
     sources = make_sources(tmp_path, 10)
     store = TaskStore(tmp_path/'api.db')
+    from backend.services.channels import ChannelStore, ChannelInput
+    channels = ChannelStore(store)
+    channels.save(ChannelInput(name='test', model='image', base_url='https://example.com/v1', api_key='test', concurrency=2))
+    monkeypatch.setattr(app.state, 'channels', channels, raising=False)
     for file in sources.values():
         store.register_file(file)
     class Manager:

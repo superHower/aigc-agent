@@ -175,6 +175,7 @@ class CreationRow(BaseModel):
 
 
 class MultiImageRequest(BaseModel):
+    generation_mode: Literal['standard', 'economy'] = 'standard'
     rows: list[CreationRow] = Field(default_factory=list)
     model_config = {"extra": "forbid"}
     source_ids: list[str] = Field(default_factory=list)
@@ -251,6 +252,8 @@ class MultiImageRequest(BaseModel):
     def validate_video(self):
         if self.generation_kind != 'video':
             return self
+        if self.generation_mode != 'standard':
+            raise ValueError('省积分模式仅支持图片生成')
         if self.mode != 'prompt_group':
             raise ValueError('视频生成请选择一图多提示词模式')
         if self.video_mode == 'first_last_frame' and self.video_resolution != '768p':
@@ -340,11 +343,12 @@ class JobView(BaseModel):
 
 
 class TaskView(BaseModel):
+    generation_mode: Literal['standard', 'economy'] = 'standard'
     workspace: dict[str, Any] | None = None
     user_prompt: str = ""
     media_type: Literal['image', 'video'] = 'image'
     mode: Literal["shared", "reference", "prompt_group", "free"] | None = None
-    credit_summary: dict[str, int] = Field(default_factory=dict)
+    credit_summary: dict[str, float] = Field(default_factory=dict)
     auto_retry_count: int = 0
     auto_retry_limit: int = 3
     channel_errors: list[str] = Field(default_factory=list)

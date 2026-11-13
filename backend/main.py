@@ -493,6 +493,9 @@ async def generate_multi_image(payload: MultiImageRequest, request: Request):
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     task_id = f"task_{uuid4().hex}"
+    rule['generation_mode'] = payload.generation_mode
+    if payload.generation_kind == 'image' and not current.channels.available(provider=payload.generation_mode):
+        raise HTTPException(422, '所选生成模式暂无可用图片渠道，请联系管理员')
     task_id, created = current.store.create_batch(task_id, source_ids, rule, jobs, owner_id=user['id'], billable=user['role'] != 'admin', key=key, digest=digest)
     if created:
         await current.manager.create_batch(task_id, source_jobs, rule)
@@ -526,7 +529,7 @@ async def generation_preview(payload: MultiImageRequest, request: Request):
         cost = 0
         if user['role'] != 'admin':
             from backend.services.subscriptions import pricing
-            cost, _, _ = pricing(db, user['id'], count)
+            cost, _, _ = pricing(db, user['id'], count, payload.generation_mode)
     return {'images': count, 'required_credits': count * cost, 'cost_per_image': cost, 'available': available}
 
 
@@ -692,6 +695,7 @@ def task_view(request: Request, task_id: str) -> TaskView:
     with current.store.transaction() as db:
         retry_limit = risk_settings(db, task['owner_id'])['risk_retry_limit']
     return TaskView(
+        generation_mode=rule.get('generation_mode', 'standard'),
         workspace=rule.get('workspace'),
         user_prompt=rule.get("user_prompt", next((view.user_prompt for view in views if view.user_prompt), "")),
         auto_retry_limit=retry_limit,
@@ -709,7 +713,7 @@ def task_view(request: Request, task_id: str) -> TaskView:
         progress=terminal_jobs / len(views) if views else 0,
         sources=sources, jobs=views, error=task["error"] if current_user(request)["role"] == "admin" else ("任务未完成，请稍后重试" if task["error"] else None),
         channel_errors=list(dict.fromkeys(job.error for job in views if job.error and job.error.startswith("渠道「"))),
-        estimated_cost=round(len(jobs) * 0.05, 2) if current_user(request)["role"] == "admin" else 0, max_concurrency=sum(row["concurrency"] for row in current.channels.available()) if hasattr(current, "channels") else current.settings.max_concurrency,
+        estimated_cost=round(len(jobs) * 0.05, 2) if current_user(request)["role"] == "admin" else 0, max_concurrency=sum(row["concurrency"] for row in current.channels.available(task_id)) if hasattr(current, "channels") else current.settings.max_concurrency,
     )
 
 
@@ -836,6 +840,8 @@ async def download_task(task_id: str, request: Request):
 async def retry_task(task_id: str, payload: RetryRequest, request: Request):
     current = state(request)
     task = require_task(request, task_id)
+    if json.loads(task['edit_rule']).get('generation_mode') == 'economy' and not current.channels.available(task_id):
+        raise HTTPException(422, '省积分模式暂无可用渠道，请恢复渠道后重试')
     user = current_user(request)
     if json.loads(task['edit_rule']).get('generation_kind') == 'video' and user['role'] != 'admin':
         raise HTTPException(403, '批量生视频仅限超级管理员使用')
@@ -859,7 +865,9 @@ async def retry_task(task_id: str, payload: RetryRequest, request: Request):
 async def rerun_creation_row(task_id: str, payload: CreationRow, request: Request):
     from backend.services.refinement import prepare_row
     current = state(request)
-    require_task(request, task_id)
+    task = require_task(request, task_id)
+    if json.loads(task['edit_rule']).get('generation_mode') == 'economy' and not current.channels.available(task_id):
+        raise HTTPException(422, '省积分模式暂无可用渠道，请恢复渠道后重试')
     created = prepare_row(current.store, task_id, payload, credits.require_key(request), current.settings.data_dir)
     if created:
         chains = {}
