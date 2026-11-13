@@ -37,6 +37,25 @@ def setup(tmp_path, monkeypatch):
     return store, admin, user, ident
 
 
+def test_independent_economy_plan_price_configuration(setup):
+    store, admin, user, ident = setup
+    ordinary = next(p for p in admin.get('/api/admin/membership-plans').json()['items'] if p['id'] == 'ordinary')
+    payload = {k: v for k, v in ordinary.items() if k != 'id'} | {'economy_cost': 4.5}
+    url = '/api/admin/membership-plans/ordinary'
+    assert user.put(url, json=payload).status_code == 403
+    assert admin.put(url, json=payload).status_code == 200
+    assert user.get('/api/recharge').json()['current_plan']['economy_cost'] == 4.5
+    assert user.get('/api/account/membership').json()['economy_cost_per_image'] == 4.5
+    from backend.services.subscriptions import pricing
+    with store.transaction() as db:
+        assert pricing(db, ident, 1, 'economy')[0] == 4.5
+        assert pricing(db, ident, 1)[0] == ordinary['cost']
+    for invalid in [0, -1, 0.25, 1.1, True, '3', 100000.5]:
+        assert admin.put(url, json=payload | {'economy_cost': invalid}).status_code == 422
+    assert admin.post('/api/admin/membership-plans/custom_economy', json=payload | {'name': 'Custom', 'duration_days': 7, 'economy_cost': 0.5}).status_code == 201
+    assert next(p for p in admin.get('/api/admin/membership-plans').json()['items'] if p['id'] == 'custom_economy')['economy_cost'] == 0.5
+
+
 def test_email_auth_and_password_revocation(setup):
     store, admin, user, ident = setup
     anon = TestClient(app)

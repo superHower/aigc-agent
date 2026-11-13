@@ -12,7 +12,7 @@ const management = [
   { key: '/admin/packages', label: '套餐设置' }, { key: '/channels', label: '渠道管理' },
   { key: '/admin/attempts', label: '调用明细' }, { key: '/admin/audit', label: '操作审计' },
 ]
-type Account = { available: number; frozen: number; abnormal_frozen: number; active: boolean; expires_at: string | null; concurrency: number; lots: CreditLot[]; plan_name: string; max_processing_count: number; cost_per_image: number; daily_limit: number }
+type Account = { available: number; frozen: number; abnormal_frozen: number; active: boolean; expires_at: string | null; concurrency: number; lots: CreditLot[]; plan_name: string; max_processing_count: number; cost_per_image: number; economy_cost_per_image: number; daily_limit: number }
 
 export function AppHeader() {
   const { user } = useAuth()
@@ -71,9 +71,10 @@ export function AppHeader() {
       <div className="account-membership-expiry"><span>会员到期</span><time>{account?.expires_at ? new Date(account.expires_at).toLocaleString() : '未开通'}</time></div>
       <dl className="account-limits">
         <div><dt>最大处理数</dt><dd>{account?.max_processing_count ?? '—'} 张 / 次</dd></div>
-        <div><dt>常规单张消耗</dt><dd>{account?.cost_per_image ?? '—'} 积分</dd></div>
         <div><dt>每日积分上限</dt><dd>{account?.daily_limit === 0 ? '不限' : account?.daily_limit ?? '—'}</dd></div>
-        <div><dt>同时生成上限</dt><dd>{account?.concurrency === 0 ? '不限' : `${account?.concurrency ?? '—'} 张`}</dd></div>
+        <div><dt>gpt-image-2.6单张消耗</dt><dd>{account?.cost_per_image ?? '—'} 积分</dd></div>
+        <div><dt>gpt-image-2单张消耗</dt><dd>{account?.economy_cost_per_image ?? '—'} 积分</dd></div>
+        {/* <div><dt>同时生成上限</dt><dd>{account?.concurrency === 0 ? '不限' : `${account?.concurrency ?? '—'} 张`}</dd></div> */}
       </dl>
     </>}
     <div className="account-popover-footer">{!isAdmin && <Button className="account-recharge-button" onClick={() => openAccountPage('/account/recharge')}>充值与会员 <ArrowRightOutlined /></Button>}<Button type="text" icon={<LogoutOutlined />} onClick={async () => { await api.post('/auth/logout'); window.location.assign('/login') }}>退出登录</Button></div>

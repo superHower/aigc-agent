@@ -10,7 +10,7 @@ import { NewcomerOffer, type NewcomerPromotion } from '../components/NewcomerOff
 
 type Entry = { id: string; event: string; available_delta: number; frozen_delta: number; created_at: string }
 type Lot = { id: string; source: string; available: number; frozen: number; expires_at: string | null }
-export type Plan = { id: string; name: string; cost: number; price_cents: number; credits: number; duration_days: number; newcomer_only: boolean; max_processing_count: number; image_limit: number; total_limit: number; risk_limit: number }
+export type Plan = { id: string; name: string; cost: number; economy_cost: number; price_cents: number; credits: number; duration_days: number; newcomer_only: boolean; max_processing_count: number; image_limit: number; total_limit: number; risk_limit: number }
 export const issuance = (id: string) => ({ ordinary: '无', weekly: '立即到账，会员期内有效', monthly: '立即到账，会员期内有效', quarterly: '立即到账，会员期内有效' }[id] ?? '')
 const labels: Record<string, string> = { grant: '发放', freeze: '冻结', settle: '成功扣费', release: '释放', expire: '到期', adjust: '管理员调整' }
 const sources: Record<string, string> = { membership: '会员赠送积分', paid: '通用积分包', adjustment: '客服充值通用积分', trial: '注册 / 体验赠送积分' }
@@ -40,7 +40,8 @@ export function Credits() {
           <Space className="recharge-metrics" size="large" wrap>
             <Statistic title="可用积分" value={balance?.available ?? 0} />
             <Statistic title="当前套餐" value={recharge?.current_plan.name ?? '—'} />
-            <Statistic title="每张消耗积分" value={recharge?.current_plan.cost ?? 25} />
+            <Statistic title="gpt-image-2.6消耗积分 / 张" value={recharge?.current_plan.cost ?? 25} />
+            <Statistic title="gpt-image-2消耗积分 / 张" value={recharge?.current_plan.economy_cost ?? 12.5} />
           </Space>
           <CreditBreakdown lots={balance?.lots} loading={!balance} />
           <div className="recharge-topup-callout"><Typography.Text>积分可以随时充值</Typography.Text><strong>1 元 = 100 积分</strong></div>
@@ -60,15 +61,16 @@ export function Credits() {
           <div className="plan-price-row"><Statistic className="plan-price" title="会员费" prefix="¥" value={plan.price_cents / 100} precision={2} /><span>{plan.duration_days ? `/ ${plan.duration_days} 天` : '免费使用'}</span></div>
           <dl className="plan-details">
             <div><dt>最大处理数</dt><dd>{plan.max_processing_count} <span>张 / 次</span></dd></div>
-            <div><dt>每张消耗</dt><dd>{plan.cost.toLocaleString()} <span>积分 / 张</span></dd></div>
+            <div><dt>gpt-image-2.6消耗</dt><dd>{plan.cost.toLocaleString()} <span>积分 / 张</span></dd></div>
+            <div><dt>gpt-image-2消耗</dt><dd>{plan.economy_cost.toLocaleString()} <span>积分 / 张</span></dd></div>
             <div><dt>赠送积分</dt><dd>{plan.credits.toLocaleString()} <span>积分</span></dd></div>
-            <div className="plan-output"><dt>预计可做</dt><dd>{plan.cost ? `${Math.floor(plan.credits / plan.cost).toLocaleString()}～${Math.floor(plan.credits / (plan.cost / 2)).toLocaleString()}` : 0} <span>张图</span></dd></div>
+            <div className="plan-output"><dt>预计可做</dt><dd>{`${Math.floor(plan.credits / Math.max(plan.cost, plan.economy_cost)).toLocaleString()}～${Math.floor(plan.credits / Math.min(plan.cost, plan.economy_cost)).toLocaleString()}`} <span>张图</span></dd></div>
             {/* <div><dt>套餐内不额外充值</dt><dd>{Math.floor(plan.credits / plan.cost) > 0 ? `约 ¥${(plan.price_cents / 100 / Math.floor(plan.credits / plan.cost)).toFixed(4)}` : '—'} <span>/ 张</span></dd></div> */}
           </dl>
         </article>)}
       </div>
       {recharge && !recharge.plans.length && <Empty description="暂无套餐" />}
-      <Typography.Paragraph type="secondary">预计可做张数按常规～省积分模式计算，省积分模式速度较慢。</Typography.Paragraph>
+      <Typography.Paragraph type="secondary">预计张数范围按两种模式的套餐单价计算，gpt-image-2慢速度较慢。</Typography.Paragraph>
       <Typography.Paragraph className="plan-refund-note" type="secondary">退款按未使用会员积分比例计算；已使用积分不退，赠送积分不折现，到期作废。通用积分包按未使用积分 ÷ 100 折算退款，请联系客服处理。</Typography.Paragraph>
     </Card>
     <Card title="积分来源"><Table rowKey="id" dataSource={balance?.lots} pagination={false} columns={[{ title: '来源', dataIndex: 'source', render: (v: string) => sources[v] ?? v }, { title: '可用', dataIndex: 'available' }, ...(balance?.abnormal_frozen ? [{ title: '冻结', dataIndex: 'frozen' }] : []), { title: '到期时间', dataIndex: 'expires_at', render: (v: string | null) => v ? new Date(v).toLocaleString() : '永久有效' }]} /></Card>

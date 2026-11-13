@@ -36,10 +36,10 @@ export function Channels() {
   }
   return <Layout className="app-shell"><AppHeader /><Layout.Content className="workspace-content">
     <Card title="渠道管理" extra={<Space><Button loading={loading} onClick={() => void load()}>刷新</Button><Button type="primary" onClick={() => edit()}>新增渠道</Button></Space>}>
-      <Alert type="info" showIcon message="任务只分配到所选生成模式对应的服务商渠道，每个渠道独立控制并发。省积分渠道遇到超时会优先恢复原请求；密钥等配置异常请检查后恢复。配置修改从后续任务生效。" style={{ marginBottom: 16 }} />
+      <Alert type="info" showIcon message="任务只分配到所选生成模式对应的服务商渠道，每个渠道独立控制并发。gpt-image-2渠道遇到超时会优先恢复原请求；密钥等配置异常请检查后恢复。配置修改从后续任务生效。" style={{ marginBottom: 16 }} />
       <Table<Channel> rowKey="id" loading={loading} dataSource={items} scroll={{ x: 1050 }} columns={[
         { title: '渠道名称', dataIndex: 'name' },
-        { title: '服务商', dataIndex: 'provider', render: value => value === 'economy' ? <Tag color="gold">新服务商 · 省积分</Tag> : <Tag>原服务商 · 常规</Tag> },
+        { title: '服务商', dataIndex: 'provider', render: value => value === 'economy' ? <Tag color="gold">新服务商 · gpt-image-2</Tag> : <Tag>原服务商 · gpt-image-2.6</Tag> },
         { title: '模型', dataIndex: 'model' },
         { title: '类型', dataIndex: 'channel_type', render: (value: Channel['channel_type']) => <Tag color={value === 'video' ? 'purple' : 'green'}>{value === 'video' ? '视频' : '图片'}</Tag> },
         { title: 'API 地址', dataIndex: 'base_url', ellipsis: true },
@@ -54,7 +54,7 @@ export function Channels() {
     <Modal title={editing ? '编辑渠道' : copying ? '复制渠道' : '新增渠道'} open={open} onCancel={() => setOpen(false)} onOk={() => void save()} confirmLoading={saving} okText="保存" cancelText="取消">
       <Form form={form} layout="vertical">
         <Form.Item name="name" label="渠道名称" rules={[{ required: true, whitespace: true }]}><Input maxLength={100} /></Form.Item>
-        <Form.Item name="provider" label="服务商" rules={[{ required: true }]}><Select options={[{ value: 'standard', label: '原服务商（常规）' }, { value: 'economy', label: '新服务商（省积分，仅图片）' }]} /></Form.Item>
+        <Form.Item name="provider" label="服务商" rules={[{ required: true }]}><Select options={[{ value: 'standard', label: '原服务商（gpt-image-2.6）' }, { value: 'economy', label: '新服务商（gpt-image-2，仅图片）' }]} /></Form.Item>
         <Form.Item name="model" label="模型名称" rules={[{ required: true, whitespace: true }]}><Input placeholder="例如 gpt-image-1" maxLength={200} /></Form.Item>
         <Form.Item name="channel_type" label="类型" rules={[{ required: true }]}><Select onChange={value => { if (value === 'video') form.setFieldsValue({ model: 'minimax-h3', base_url: 'https://api.88api.ai/v1', timeout: 120 }) }} options={[{ value: 'image', label: '图片' }, { value: 'video', label: '视频（MiniMax H3）' }]} /></Form.Item>
         <Form.Item name="base_url" label="API 地址" rules={[{ required: true }, { type: 'url' }]}><Input placeholder="https://example.com/v1" /></Form.Item>

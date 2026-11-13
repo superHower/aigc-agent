@@ -253,7 +253,7 @@ class MultiImageRequest(BaseModel):
         if self.generation_kind != 'video':
             return self
         if self.generation_mode != 'standard':
-            raise ValueError('省积分模式仅支持图片生成')
+            raise ValueError('gpt-image-2模式仅支持图片生成')
         if self.mode != 'prompt_group':
             raise ValueError('视频生成请选择一图多提示词模式')
         if self.video_mode == 'first_last_frame' and self.video_resolution != '768p':

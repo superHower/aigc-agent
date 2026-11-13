@@ -432,6 +432,19 @@ def migrate(store):
             db.execute('CREATE INDEX IF NOT EXISTS idx_jobs_task_status ON jobs(task_id,status)')
             stamp(db, 25)
 
+        if 26 not in applied:
+            import json
+            db.execute('ALTER TABLE membership_plans ADD COLUMN economy_cost DOUBLE PRECISION NOT NULL DEFAULT 0.5 CHECK(economy_cost>=0.5 AND economy_cost<=100000)')
+            db.execute('UPDATE membership_plans SET economy_cost=cost/2.0')
+            # Preserve the previous price for existing memberships and reserved offers.
+            for table, keys in (('subscriptions', ('id',)), ('newcomer_plan_claims', ('user_id', 'plan_id'))):
+                for row in db.execute('SELECT * FROM ' + table).fetchall():
+                    snapshot = json.loads(row['snapshot'])
+                    snapshot.setdefault('economy_cost', snapshot['cost'] / 2)
+                    db.execute('UPDATE ' + table + ' SET snapshot=? WHERE ' + ' AND '.join(k+'=?' for k in keys),
+                               (json.dumps(snapshot), *(row[k] for k in keys)))
+            stamp(db, 26)
+
 
 def stamp(db, version):
     from backend.db.task_store import utc_now

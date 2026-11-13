@@ -32,7 +32,7 @@ def test_upgrade_old_database_and_one_time_admin(tmp_path):
     TaskStore(path)
     assert validate(store)['ok']
     with store.transaction() as db:
-        assert [r[0] for r in db.execute('SELECT version FROM schema_migrations ORDER BY version')] == list(range(1, 26))
+        assert [r[0] for r in db.execute('SELECT version FROM schema_migrations ORDER BY version')] == list(range(1, 27))
         assert all(r[0] == 50 for r in db.execute('SELECT max_processing_count FROM membership_plans'))
         assert db.execute('SELECT owner_id FROM analyses').fetchone()[0] == owner
         encoded = db.execute('SELECT password_hash FROM users').fetchone()[0]
@@ -41,6 +41,30 @@ def test_upgrade_old_database_and_one_time_admin(tmp_path):
     with pytest.raises(ValueError, match='已初始化'):
         bootstrap_admin(store, 'other', 'test-password-456')
     assert not validate(store, tmp_path)['ok']
+
+
+def test_economy_price_upgrade_preserves_old_snapshot_prices(tmp_path):
+    import json
+    from backend.services import subscriptions
+    path = tmp_path / 'economy-upgrade.db'
+    store = TaskStore(path)
+    with store.transaction() as db:
+        db.execute('INSERT INTO users (id,username,password_hash,role,created_at) VALUES (?,?,?,?,?)', ('user', 'user', 'unused', 'user', utc_now()))
+        subscriptions.assign(db, 'user', 'weekly')
+        row = db.execute('SELECT * FROM subscriptions').fetchone()
+        snapshot = json.loads(row['snapshot'])
+        snapshot.pop('economy_cost')
+        db.execute('UPDATE subscriptions SET snapshot=?', (json.dumps(snapshot),))
+        db.execute("INSERT INTO newcomer_plan_claims (user_id,plan_id,snapshot,created_at) VALUES (?,?,?,?)", ('user', 'newcomer', json.dumps({'cost': 13}), utc_now()))
+        db.execute("UPDATE membership_plans SET cost=31 WHERE id='weekly'")
+        db.execute('ALTER TABLE membership_plans DROP COLUMN economy_cost')
+        db.execute('DELETE FROM schema_migrations WHERE version=26')
+    upgraded = TaskStore(path)
+    TaskStore(path)
+    with upgraded.transaction() as db:
+        assert db.execute("SELECT economy_cost FROM membership_plans WHERE id='weekly'").fetchone()[0] == 15.5
+        assert subscriptions.pricing(db, 'user', 1, 'economy')[0] == snapshot['cost'] / 2
+        assert json.loads(db.execute('SELECT snapshot FROM newcomer_plan_claims').fetchone()[0])['economy_cost'] == 6.5
 
 
 def test_upgrade_plan_limits_to_global_settings(tmp_path):

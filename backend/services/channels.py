@@ -31,7 +31,7 @@ class ChannelInput(BaseModel):
     @model_validator(mode='after')
     def video_model(self):
         if self.channel_type == 'video' and self.provider != 'standard':
-            raise ValueError('省积分服务商仅支持图片渠道')
+            raise ValueError('gpt-image-2服务商仅支持图片渠道')
         if self.channel_type == 'video' and self.model != 'minimax-h3':
             raise ValueError('视频渠道仅支持 minimax-h3')
         return self

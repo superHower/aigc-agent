@@ -295,7 +295,7 @@ class TaskManager:
                         if saved and saved['status'] not in ('failed', 'cancelled'):
                             selected = next((channel for channel in channels if channel.config['id'] == saved['channel_id']), None)
                             if selected is None:
-                                self.store.update_job(job['id'], status='failed', error='请恢复原省积分渠道后重试，原请求不会重复生成')
+                                self.store.update_job(job['id'], status='failed', error='请恢复原gpt-image-2渠道后重试，原请求不会重复生成')
                                 continue
                     assigned[job["id"]] = selected
                     self.store.update_job(job["id"], channel_name=selected.config["name"])

@@ -841,7 +841,7 @@ async def retry_task(task_id: str, payload: RetryRequest, request: Request):
     current = state(request)
     task = require_task(request, task_id)
     if json.loads(task['edit_rule']).get('generation_mode') == 'economy' and not current.channels.available(task_id):
-        raise HTTPException(422, '省积分模式暂无可用渠道，请恢复渠道后重试')
+        raise HTTPException(422, 'gpt-image-2模式暂无可用渠道，请恢复渠道后重试')
     user = current_user(request)
     if json.loads(task['edit_rule']).get('generation_kind') == 'video' and user['role'] != 'admin':
         raise HTTPException(403, '批量生视频仅限超级管理员使用')
@@ -867,7 +867,7 @@ async def rerun_creation_row(task_id: str, payload: CreationRow, request: Reques
     current = state(request)
     task = require_task(request, task_id)
     if json.loads(task['edit_rule']).get('generation_mode') == 'economy' and not current.channels.available(task_id):
-        raise HTTPException(422, '省积分模式暂无可用渠道，请恢复渠道后重试')
+        raise HTTPException(422, 'gpt-image-2模式暂无可用渠道，请恢复渠道后重试')
     created = prepare_row(current.store, task_id, payload, credits.require_key(request), current.settings.data_dir)
     if created:
         chains = {}

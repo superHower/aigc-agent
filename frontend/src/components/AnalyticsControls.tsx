@@ -15,6 +15,6 @@ export function AnalyticsControls({ range, onChange, refresh }: { range: DateRan
   </Space>
 }
 
-export const modeName = (mode: string) => ({ standard: '常规', economy: '省积分', unknown: '历史未知' }[mode] ?? mode)
+export const modeName = (mode: string) => ({ standard: 'gpt-image-2.6', economy: 'gpt-image-2', unknown: '历史未知' }[mode] ?? mode)
 export const duration = (seconds: number | null) => seconds == null ? '暂无记录' : seconds < 60 ? `${seconds} 秒` : `${(seconds / 60).toFixed(1)} 分钟`
 export const rate = (value: number | null) => value == null ? '—' : `${value}%`

@@ -14,7 +14,7 @@ router = APIRouter(tags=['recharge'])
 
 
 def plans(db, admin=False):
-    fields = 'id,name,cost,price_cents,credits,duration_days,newcomer_only,max_processing_count'
+    fields = 'id,name,cost,economy_cost,price_cents,credits,duration_days,newcomer_only,max_processing_count'
     return [dict(r) for r in db.execute(f'SELECT {fields} FROM membership_plans ORDER BY cost DESC')]
 
 
@@ -26,7 +26,7 @@ def recharge(request: Request):
         sub = subscriptions.sync(db, user['id'])
         setting = db.execute("SELECT value FROM system_settings WHERE key='customer_service_asset'").fetchone()
         plan = json.loads(sub['snapshot']) if sub else dict(db.execute("SELECT * FROM membership_plans WHERE id='ordinary'").fetchone())
-        plan = {key: plan[key] for key in ('id', 'name', 'cost', 'price_cents', 'credits')}
+        plan = {key: plan[key] for key in ('id', 'name', 'cost', 'economy_cost', 'price_cents', 'credits')}
         plan['max_processing_count'] = subscriptions.processing_limit(db, user['id'])
         if sub:
             plan['credits'] = db.execute('SELECT COALESCE(SUM(credits),0) FROM membership_periods WHERE subscription_id=?', (sub['id'],)).fetchone()[0]
@@ -57,6 +57,7 @@ class PlanInput(BaseModel):
     model_config = ConfigDict(extra='forbid')
     name: str = Field(min_length=1, max_length=50)
     cost: int = Field(strict=True, ge=1, le=100000)
+    economy_cost: float = Field(strict=True, ge=0.5, le=100000, multiple_of=0.5, allow_inf_nan=False)
     price_cents: int = Field(strict=True, ge=0, le=100000000)
     credits: int = Field(strict=True, ge=0, le=10000000)
     duration_days: int = Field(default=0, strict=True, ge=0, le=3650)

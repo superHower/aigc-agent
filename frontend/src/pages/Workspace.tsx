@@ -42,9 +42,10 @@ export function Workspace({ readOnly = false }: { readOnly?: boolean }) {
   const [submitting, setSubmitting] = useState(false)
   const [available, setAvailable] = useState<number | null>(null)
   const [baseCost, setCost] = useState(20)
+  const [economyCost, setEconomyCost] = useState(10)
   const [generationMode, setGenerationMode] = useState<'standard' | 'economy'>('standard')
-  const cost = generationMode === 'economy' ? baseCost / 2 : baseCost
-  const retryCost = task?.generation_mode === 'economy' ? baseCost / 2 : baseCost
+  const cost = generationMode === 'economy' ? economyCost : baseCost
+  const retryCost = task?.generation_mode === 'economy' ? economyCost : baseCost
   const [limit, setLimit] = useState(50)
   const [dirty, setDirty] = useState(false)
   const hydrated = useRef<string | null>(null)
@@ -61,7 +62,7 @@ export function Workspace({ readOnly = false }: { readOnly?: boolean }) {
   useEffect(() => {
     if (readOnly || !user || isAdmin) return
     const load = () => Promise.all([api.get('/account/credits'), api.get('/recharge')]).then(([a, b]) => {
-      setAvailable(a.data.available); setCost(b.data.current_plan.cost); setLimit(b.data.current_plan.max_processing_count)
+      setAvailable(a.data.available); setCost(b.data.current_plan.cost); setEconomyCost(b.data.current_plan.economy_cost); setLimit(b.data.current_plan.max_processing_count)
     }).catch(() => setAvailable(null))
     void load(); const timer = window.setInterval(() => void load(), 10000)
     return () => window.clearInterval(timer)
@@ -293,7 +294,7 @@ export function Workspace({ readOnly = false }: { readOnly?: boolean }) {
         <WorkspaceUpload title="待处理图片（可选）" files={files} limit={isAdmin ? Number.MAX_SAFE_INTEGER : limit} uploadProps={uploadProps(false)} onRemove={source => { setFiles(previous => previous.filter(file => file.file_id !== source)); setDirty(true) }} compact />
         <Card title="全局设置" className="panel-card"><div className="creation-settings-columns">
           <div className="creation-prompt-settings"><PromptTemplatePicker disabled={readOnly} value={prompt} onChange={value => { setPrompt(value); setDirty(true) }} /><ReferencePromptInput disabled={readOnly} value={prompt} onChange={value => { setPrompt(value); setDirty(true) }} references={references} />{!readOnly && files.length === 1 && references.length > 1 && <Alert type="info" showIcon message="试试在提示词中输入「参考图X」，用「一键参考」自动为每张参考图创建步骤，省去逐张填写。" />}{!id && files.length === 1 && references.length > 0 && prompt.includes('参考图X') && <Button disabled={uploading || submitting} onClick={expandReferences}>一键参考</Button>}</div>
-          <div className="creation-generation-settings"><div><Typography.Text>生成模式</Typography.Text><Radio.Group disabled={readOnly} value={generationMode} onChange={e => { setGenerationMode(e.target.value); setDirty(true) }} style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 }}><Radio.Button value="standard">常规{user && !isAdmin ? ` · ${baseCost} 积分/张` : ''}</Radio.Button><Radio.Button value="economy">省积分{user && !isAdmin ? ` · ${baseCost / 2} 积分/张` : ''}</Radio.Button></Radio.Group><Typography.Text type="secondary">省积分模式积分减半，速度较慢。</Typography.Text></div><Checkbox.Group options={ratioOptions} value={ratios} onChange={values => { setRatios(values.map(String)); setDirty(true) }} /><Space><Typography.Text>每种比例创作数量</Typography.Text><InputNumber aria-label="全局创作数量" min={1} precision={0} value={count} onChange={value => { setCount(value); setDirty(true) }} /></Space><Typography.Text type="secondary">全局设置只更新未单独设置的字段。{!!user && !isAdmin && `所有步骤的比例数 × 创作数量合计最多 ${limit} 张。`}</Typography.Text>{!!user && !isAdmin && total > limit && <Alert type="warning" message={`预计生成 ${total} 张，超过套餐最大处理张数 ${limit} 张，请调整列表中的比例、数量或步骤行数。`} />}<Space wrap><Button type="primary" loading={submitting} disabled={readOnly || !valid || uploading || active || (!!id && !task) || (!!user && !isAdmin && (available === null || available < total * cost))} onClick={() => void generate()}>{!user ? '登录并生成' : id ? '再次创作（新任务）' : '提交创作任务'}</Button><Typography.Text>预计 {total} 张{!!user && !isAdmin && ` · ${total * cost} 积分`}</Typography.Text>{!readOnly && user && <Link to="/tasks">任务历史</Link>}{id && <Link to={readOnly ? "/workspace?fresh=1" : "/workspace"}>新建创作</Link>}</Space></div>
+          <div className="creation-generation-settings"><div><Radio.Group disabled={readOnly} value={generationMode} onChange={e => { setGenerationMode(e.target.value); setDirty(true) }} style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 }}><Radio.Button value="standard">超高速 gpt-image-2.6</Radio.Button><Radio.Button value="economy">慢速 gpt-image-2</Radio.Button></Radio.Group></div><Checkbox.Group options={ratioOptions} value={ratios} onChange={values => { setRatios(values.map(String)); setDirty(true) }} /><Space><Typography.Text>每种比例创作数量</Typography.Text><InputNumber aria-label="全局创作数量" min={1} precision={0} value={count} onChange={value => { setCount(value); setDirty(true) }} /></Space>{!!user && !isAdmin && total > limit && <Alert type="warning" message={`预计生成 ${total} 张，超过套餐最大处理张数 ${limit} 张，请调整列表中的比例、数量或步骤行数。`} />}<Space wrap><Button type="primary" loading={submitting} disabled={readOnly || !valid || uploading || active || (!!id && !task) || (!!user && !isAdmin && (available === null || available < total * cost))} onClick={() => void generate()}>{!user ? '登录并生成' : id ? '再次创作（新任务）' : '提交创作任务'}</Button><Typography.Text>预计 {total} 张{!!user && !isAdmin && ` · ${total * cost} 积分`}</Typography.Text>{!readOnly && user && <Link to="/tasks">任务历史</Link>}{id && <Link to={readOnly ? "/workspace?fresh=1" : "/workspace"}>新建创作</Link>}</Space></div>
         </div></Card>
       </div>
       <Card title="处理步骤列表" className="panel-card creation-comparison" extra={<Typography.Text type="secondary">{rows.length} 个创作步骤</Typography.Text>}>

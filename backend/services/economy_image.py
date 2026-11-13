@@ -36,7 +36,9 @@ class EconomyImageEditor(ImageEditor):
     async def edit(self, *, job_id, input_path, mask_path, reference_paths=None, reference_path=None,
                    prompt, size, quality, output_format, request_timeout, on_dispatch=None):
         def encoded(path):
-            return {'b64_json': base64.b64encode(Path(path).read_bytes()).decode('ascii')}
+            with Image.open(path) as image:
+                mime = Image.MIME[image.format]
+            return {'image_url': 'data:' + mime + ';base64,' + base64.b64encode(Path(path).read_bytes()).decode('ascii')}
 
         token = credits.execution_token(self.store, job_id)
         with self.store.transaction() as db:
@@ -74,7 +76,7 @@ class EconomyImageEditor(ImageEditor):
             while result is None and time.monotonic() < deadline:
                 try:
                     if request_id:
-                        response = await client.get(base + '/images/tasks/' + quote(request_id, safe=''))
+                        response = await client.get(base + '/images/tasks/' + quote(request_id, safe=''), headers={'Authorization': headers['Authorization']})
                     else:
                         if on_dispatch:
                             on_dispatch()
@@ -83,7 +85,12 @@ class EconomyImageEditor(ImageEditor):
                         data = response.json()
                     except ValueError:
                         data = {}
-                    returned_id = data.get('request_id') or response.headers.get('X-Request-Id')
+                    # A rejected request can carry a gateway trace ID without
+                    # creating an image task. Do not poll that trace ID.
+                    if not request_id and response.status_code in (400, 401, 402, 403, 404, 405, 413, 415, 422):
+                        self.save(job_id, status='failed')
+                        raise ProviderFailure(response.status_code)
+                    returned_id = data.get('request_id') or (response.headers.get('X-Request-Id') if response.is_success else None)
                     if returned_id:
                         request_id = str(returned_id)
                         self.save(job_id, request_id=request_id, status='polling')
