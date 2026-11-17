@@ -10,6 +10,7 @@ from backend.db.task_store import utc_now
 from backend.services.access import require_admin, current_user
 from backend.services import credits
 from backend.services.thumbnails import thumbnail_path
+from backend.services.media_storage import available, file_response
 from backend.services.registration import amount
 
 router = APIRouter(tags=['showcase'])
@@ -44,7 +45,7 @@ def public_task(request, task_id):
         raise HTTPException(404, '案例不存在或已下架')
     rule = json.loads(task['edit_rule'])
     jobs = [j for j in store.get_jobs(task_id) if not rule.get('outputs', {}).get(j['id'], {}).get('superseded')]
-    if not any(j['status'] == 'done' and Path(j['output_path']).is_file() for j in jobs):
+    if not any(j['status'] == 'done' and available(j['output_path']) for j in jobs):
         raise HTTPException(404, '案例结果不存在')
     return task, rule, jobs
 
@@ -70,7 +71,7 @@ def case_data(request, task_id):
     task, rule, jobs = public_task(request, task_id)
     resources = case_resources(request, task_id, rule, jobs)
     def url(ident):
-        return f'/api/cases/{task_id}/assets/{ident}' if ident in resources and resources[ident].is_file() else None
+        return f'/api/cases/{task_id}/assets/{ident}' if ident in resources and available(resources[ident]) else None
     reference_ids = (rule.get('workspace') or {}).get('reference_file_ids', [])
     if not reference_ids:
         paths = rule.get('display_reference_paths', rule.get('reference_paths', []))
@@ -160,11 +161,11 @@ def case_detail(task_id: str, request: Request):
 def case_asset(task_id: str, asset_id: str, request: Request, preview: bool = False):
     _, rule, jobs = public_task(request, task_id)
     path = case_resources(request, task_id, rule, jobs).get(asset_id)
-    if path is None or not path.is_file():
+    if path is None or not available(path):
         raise HTTPException(404, '案例资源不存在')
     if preview and path.suffix.lower() in ('.png', '.jpg', '.jpeg', '.webp'):
         path = thumbnail_path(path, request.app.state.settings.data_dir / 'case-previews', edge=1600)
-    return FileResponse(path, headers={'Cache-Control': 'private, no-store'})
+    return file_response(path, headers={'Cache-Control': 'private, no-store'})
 
 
 class ShowcaseInput(BaseModel):
@@ -185,7 +186,7 @@ def set_showcase(task_id: str, payload: ShowcaseInput, request: Request):
         if payload.enabled:
             rule = json.loads(task['edit_rule'])
             jobs = db.execute("SELECT * FROM jobs WHERE task_id=? AND status='done'", (task_id,)).fetchall()
-            if task['status'] != 'completed' or not any(j['output_path'] and Path(j['output_path']).is_file() and not rule.get('outputs', {}).get(j['id'], {}).get('superseded') for j in jobs):
+            if task['status'] != 'completed' or not any(j['output_path'] and available(j['output_path']) and not rule.get('outputs', {}).get(j['id'], {}).get('superseded') for j in jobs):
                 raise HTTPException(409, '只能将已完成且有有效生成结果的任务设为优秀案例')
         value = (task['showcase_at'] or utc_now()) if payload.enabled else None
         title = task['showcase_title'] if payload.title is None else payload.title.strip()

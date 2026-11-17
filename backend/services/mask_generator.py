@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from PIL import Image, ImageDraw
+from backend.services.media_storage import scoped, local_file, persist
 
 
 MAX_MASK_BYTES = 4 * 1024 * 1024
@@ -36,12 +37,13 @@ def create_mask(
     return path
 
 
+@scoped
 def create_background_mask(input_path: Path, path: Path) -> Path:
     try:
         from rembg import remove
     except ImportError as exc:
         raise RuntimeError("background editing requires rembg; install the stage-five dependencies") from exc
-    with Image.open(input_path).convert("RGBA") as source:
+    with Image.open(local_file(input_path)).convert("RGBA") as source:
         foreground = remove(source)
         alpha = foreground.getchannel("A")
         mask = Image.new("RGBA", source.size, (0, 0, 0, 255))

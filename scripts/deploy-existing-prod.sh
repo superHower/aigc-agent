@@ -38,8 +38,16 @@ if [[ "$LOCAL_REQUIREMENTS" == "$REMOTE_REQUIREMENTS" ]]; then
   printf 'FROM %s\nWORKDIR /app\nCOPY backend backend\nRUN mkdir -p /app/backend/data /app/backend/media\n' "$BASE_IMAGE" |
     timeout 1200 docker build -f - -t "$NEW_IMAGE" .
 else
-  echo 'Requirements changed; installing dependencies (maximum 30 minutes).'
-  timeout 1800 docker build -f backend/Dockerfile -t "$NEW_IMAGE" .
+  # Reuse the running environment when OSS is the only added requirement.
+  OSS_BASE_REQUIREMENTS="$(sed '/^[[:space:]]*$/d;/^oss2[><=]/d;s/\r$//' backend/requirements.txt | sha256sum | cut -d ' ' -f 1)"
+  if [[ "$OSS_BASE_REQUIREMENTS" == "$REMOTE_REQUIREMENTS" ]]; then
+    echo 'Adding OSS SDK to existing runtime.'
+    printf 'FROM %s\nWORKDIR /app\nRUN python -m pip install --timeout 120 "oss2>=2.19,<3"\nCOPY backend backend\nRUN python -m pip check\n' "$BASE_IMAGE" |
+      timeout 1200 docker build -f - -t "$NEW_IMAGE" .
+  else
+    echo 'Requirements changed; installing dependencies (maximum 30 minutes).'
+    timeout 1800 docker build -f backend/Dockerfile -t "$NEW_IMAGE" .
+  fi
 fi
 mkdir -p "$BACKUP"
 cp .env docker-compose.production.yml "$BACKUP/"

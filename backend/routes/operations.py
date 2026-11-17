@@ -16,6 +16,51 @@ from backend.services import membership
 router = APIRouter(tags=['operations'])
 
 
+def _oss(request):
+    storage = getattr(request.app.state, 'media_storage', None)
+    if storage is None:
+        raise HTTPException(409, 'OSS 尚未启用，请配置服务器环境变量并重启服务')
+    return storage
+
+
+@router.get('/api/admin/storage/oss')
+def oss_status(request: Request):
+    require_admin(request)
+    storage = getattr(request.app.state, 'media_storage', None)
+    if storage is None:
+        return {'enabled': False, 'migration': None}
+    from backend.services.media_migration import status
+    return {'enabled': True, 'bucket': storage.bucket.bucket_name, 'migration': status(storage)}
+
+
+@router.get('/api/admin/storage/oss/preview')
+def oss_preview(request: Request):
+    require_admin(request)
+    from backend.services.media_migration import scan
+    storage = _oss(request)
+    try:
+        storage.bucket.get_bucket_info()
+    except Exception:
+        raise HTTPException(503, 'OSS 连接检查失败，请检查服务器授权和 Endpoint') from None
+    result = scan(storage)
+    result.pop('paths')
+    return result
+
+
+class MigrationInput(BaseModel):
+    confirm: bool = False
+    retry: bool = False
+
+
+@router.post('/api/admin/storage/oss/migrate', status_code=202)
+def oss_migrate(payload: MigrationInput, request: Request):
+    actor = require_admin(request)
+    if not payload.confirm:
+        raise HTTPException(422, '请确认迁移并删除已校验的本地原件')
+    from backend.services.media_migration import start
+    return {'id': start(_oss(request), actor['id'], payload.retry)}
+
+
 @router.get('/api/admin/overview')
 def business_overview(request: Request, start_date: date, end_date: date, timezone_offset: int = Query(0, ge=-840, le=840)):
     require_admin(request)
@@ -88,6 +133,8 @@ def storage_cleanup_preview(request: Request, before: date = Query(...)):
 @router.post('/api/admin/storage/cleanup')
 def storage_cleanup(payload: StorageCleanupRequest, request: Request):
     actor = require_admin(request)
+    if getattr(request.app.state, 'media_storage', None) is not None:
+        raise HTTPException(409, 'OSS 模式下已停用旧版永久图片清理，请使用图片迁移释放本地空间')
     if not payload.confirm:
         raise HTTPException(422, '请先预览并确认清理范围')
     result = _storage_cleanup_scan(request, payload.before)

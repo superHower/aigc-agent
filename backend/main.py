@@ -19,6 +19,7 @@ from fastapi.exceptions import RequestValidationError
 from starlette.background import BackgroundTask
 from openai import AsyncOpenAI
 
+from backend.services.media_storage import MediaStorage, StorageError, scoped, local_file, persist, available, file_response
 from backend.config import Settings
 from backend.routes.prompts import router as prompts_router
 from backend.routes.channels import router as channels_router
@@ -80,6 +81,8 @@ async def lifespan(app: FastAPI):
     for directory in ("source", "output", "masks", "snapshots"):
         (settings.data_dir / directory).mkdir(parents=True, exist_ok=True)
     store = TaskStore(settings.database_url or settings.database_path)
+    media_storage = MediaStorage.from_env(store, settings.data_dir)
+    app.state.media_storage = media_storage
     store.recover_processing()
     channels = ChannelStore(store)
     channels.seed(settings)
@@ -129,6 +132,8 @@ async def lifespan(app: FastAPI):
         await asyncio.gather(*list(manager.running_tasks.values()), return_exceptions=True)
         await channel_pool.close()
         await client.close()
+        if media_storage:
+            media_storage.close()
 
 
 app = FastAPI(title="ECOM IMAGE STUDIO", version="0.1.0", lifespan=lifespan)
@@ -144,6 +149,11 @@ app.include_router(recharge_router)
 app.include_router(operations_router)
 app.include_router(alipay_router)
 app.include_router(showcase_router)
+
+
+@app.exception_handler(StorageError)
+async def storage_error(request: Request, exc: StorageError):
+    return JSONResponse({'detail': str(exc)}, status_code=503)
 
 
 @app.exception_handler(RequestValidationError)
@@ -207,6 +217,7 @@ async def health(request: Request):
 
 
 @app.post("/api/upload", response_model=UploadResponse)
+@scoped
 async def upload(request: Request, files: list[UploadFile] = File(...)):
     current = state(request)
     user = current_user(request)
@@ -224,6 +235,7 @@ async def upload(request: Request, files: list[UploadFile] = File(...)):
             path = save_source(data, upload_file.filename or "upload", image, current.settings.data_dir)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+        await asyncio.to_thread(persist, path)
         file_id = f"src_{uuid4().hex}"
         current.store.register_file(
             {
@@ -569,6 +581,7 @@ async def prompt_preview(payload: PromptPreviewRequest):
 
 
 @app.post("/api/composite", response_model=CompositeResponse)
+@scoped
 async def composite(payload: CompositeRequest, request: Request):
     current = state(request)
     paths: list[Path] = []
@@ -618,6 +631,7 @@ async def composite(payload: CompositeRequest, request: Request):
         "size": output_path.stat().st_size,
         "created_at": utc_now(),
     })
+    await asyncio.to_thread(persist, output_path)
     return CompositeResponse(file_id=file_id, url=f"/api/files/{file_id}", width=width, height=height, image_count=len(paths))
 
 
@@ -804,6 +818,7 @@ def list_tasks(request: Request, limit: int = 20, offset: int = 0, summary: bool
 
 
 @app.get("/api/task/{task_id}/download")
+@scoped
 async def download_task(task_id: str, request: Request):
     current = state(request)
     task = require_task(request, task_id)
@@ -826,7 +841,7 @@ async def download_task(task_id: str, request: Request):
                     if filename in used_names:
                         filename = f"{safe_stem(filename)}-{job['id']}{Path(filename).suffix}"
                     used_names.add(filename)
-                    archive.write(job["output_path"], arcname=filename)
+                    archive.write(local_file(job["output_path"]), arcname=filename)
             return archive_path
         except Exception:
             archive_path.unlink(missing_ok=True)
@@ -915,8 +930,8 @@ async def cancel_task(task_id: str, request: Request):
 @app.get("/api/files/{file_id}")
 def download_file(file_id: str, request: Request):
     path, record = resolve_file(file_id, request)
-    return FileResponse(path, media_type=record['mime_type'] if record else None,
-                        filename=record['original_name'] if record else None,
+    return file_response(path, media_type=record['mime_type'] if record else None,
+                        filename=record['original_name'] if record else path.name,
                         headers={'Cache-Control': 'private, max-age=3600'})
 
 
@@ -926,24 +941,25 @@ def resolve_file(file_id: str, request: Request):
     if record is not None:
         require_file(request, file_id)
         path = Path(record["path"])
-        if path.exists():
+        if available(path):
             return path, record
     job = current.store.get_job(file_id)
     if job is not None and job["output_path"]:
         visible_job(request, job)
         output_path = Path(job["output_path"])
-        if output_path.exists() and output_path.is_file():
+        if available(output_path):
             return output_path, None
     output_job = current.store.get_job_by_output_name(file_id)
     if output_job is not None and output_job["output_path"]:
         visible_job(request, output_job)
         output_path = Path(output_job["output_path"])
-        if output_path.exists() and output_path.is_file():
+        if available(output_path):
             return output_path, None
     raise HTTPException(status_code=404, detail="file not found")
 
 
 @app.get('/api/files/{file_id}/thumbnail')
+@scoped
 def download_thumbnail(file_id: str, request: Request):
     from PIL import UnidentifiedImageError
     from backend.services.thumbnails import thumbnail_path
@@ -952,4 +968,4 @@ def download_thumbnail(file_id: str, request: Request):
         preview = thumbnail_path(path, state(request).settings.data_dir / 'thumbnails')
     except (UnidentifiedImageError, OSError, ValueError):
         raise HTTPException(422, '无法生成此文件的预览')
-    return FileResponse(preview, media_type='image/webp', headers={'Cache-Control': 'private, max-age=3600'})
+    return file_response(preview, media_type='image/webp', headers={'Cache-Control': 'private, max-age=3600'})

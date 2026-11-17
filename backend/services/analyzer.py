@@ -8,6 +8,7 @@ from backend.db.task_store import TaskStore, utc_now
 from backend.models.schemas import AnalyzeFileResult, TextBlockView
 from backend.services.mask_generator import create_mask
 from backend.services.ocr_service import OCRService
+from backend.services.media_storage import scoped, local_file, persist, service_for
 
 
 def bbox_to_position(bbox: tuple[int, int, int, int], width: int, height: int) -> str:
@@ -26,6 +27,7 @@ class Analyzer:
         self.ocr = ocr
         self.lock = Lock()
 
+    @scoped
     def analyze(self, file_id: str) -> AnalyzeFileResult:
         with self.lock:
             source = self.store.get_file(file_id)
@@ -37,7 +39,7 @@ class Analyzer:
             width, height = source["width"], source["height"]
             generated: list[Path] = []
             try:
-                detections = sorted(self.ocr.detect(Path(source["path"])), key=lambda item: (item.bbox[1], item.bbox[0], item.text))
+                detections = sorted(self.ocr.detect(local_file(source["path"])), key=lambda item: (item.bbox[1], item.bbox[0], item.text))
                 blocks = []
                 records = []
                 for detection in detections:
@@ -55,15 +57,18 @@ class Analyzer:
                     blocks.append(TextBlockView(id=block_id, bbox=bbox, position=bbox_to_position(bbox, width, height), original=detection.text, confidence=detection.confidence, mask_url=f"/api/files/{mask_id}"))
                 thumbnail_id = f"thumb_{uuid4().hex}"
                 thumbnail_path = self.data_dir / "source" / f"{thumbnail_id}.png"
-                with Image.open(source["path"]) as image:
+                with Image.open(local_file(source["path"])) as image:
                     image.thumbnail((400, 400))
                     image.save(thumbnail_path, format="PNG")
                     records.append(dict(id=thumbnail_id, original_name="thumbnail.png", path=str(thumbnail_path), mime_type="image/png", width=image.width, height=image.height, size=thumbnail_path.stat().st_size, created_at=utc_now()))
                 generated.append(thumbnail_path)
                 result = AnalyzeFileResult(file_id=file_id, width=width, height=height, text_blocks=blocks, thumbnail_url=f"/api/files/{thumbnail_id}")
+                for path in generated:
+                    persist(path)
                 self.store.save_analysis(file_id, result.model_dump_json(), records)
                 return result
             except Exception as exc:
                 for path in generated:
-                    path.unlink(missing_ok=True)
+                    if not service_for(path):
+                        path.unlink(missing_ok=True)
                 return AnalyzeFileResult(file_id=file_id, width=width, height=height, error=f"ocr_analysis_failed: {exc}")

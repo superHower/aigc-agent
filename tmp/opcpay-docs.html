@@ -1,0 +1,1475 @@
+
+<!DOCTYPE html>
+<html lang="zh-hans" class="h-full">
+<head>
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+    <meta charset="utf-8">
+    
+    
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <meta name="renderer" content="webkit">
+    <meta name="force-rendering" content="webkit">
+    <script>
+    /* 真·老内核(IE 等无 fetch, meta 也救不了)兜底: 站点核心功能跑不了, 给清晰提示避免"点创作显示 not found"。
+       本段必须 ES5, 只在缺 fetch 时触发, 现代浏览器零影响。 */
+    (function(){
+        if (typeof window !== 'undefined' && typeof window.fetch === 'undefined') {
+            var show = function(){
+                if (!document.body || document.getElementById('hh-old-browser-bar')) return;
+                var bar = document.createElement('div');
+                bar.id = 'hh-old-browser-bar';
+                bar.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:2147483647;background:#b91c1c;color:#fff;padding:12px 16px;font-size:14px;line-height:1.6;font-weight:700;text-align:center;';
+                bar.innerHTML = '您的浏览器内核过旧，生成音乐等功能无法正常使用。请用 Chrome、Edge 或微信打开，或把浏览器切到「极速模式」。';
+                document.body.appendChild(bar);
+            };
+            if (document.body) { show(); }
+            else if (document.addEventListener) { document.addEventListener('DOMContentLoaded', show); }
+            else if (window.attachEvent) { window.attachEvent('onload', show); }
+        }
+    })();
+    /* 微信/QQ/X5、UC 等较旧 WebView 可能没有 Element.closest；导航和弹窗依赖它，
+       用 ES5 写法补齐，现代浏览器直接跳过。 */
+    (function(){
+        if (!window.Element) return;
+        var proto = Element.prototype;
+        if (!proto.matches) {
+            proto.matches = proto.msMatchesSelector || proto.webkitMatchesSelector;
+        }
+        if (!proto.closest && proto.matches) {
+            proto.closest = function(selector){
+                var node = this;
+                while (node && node.nodeType === 1) {
+                    if (node.matches(selector)) return node;
+                    node = node.parentElement || node.parentNode;
+                }
+                return null;
+            };
+        }
+    })();
+    </script>
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5, user-scalable=yes, viewport-fit=cover">
+    
+    <script src="/jsi18n/"></script>
+    <title>接入文档 · 一人付</title>
+    <meta name="description" content="一人付接入文档：查看创建购买入口、查询用户权益、核销次数与积分的服务端 API。">
+    
+    <meta name="keywords" content="一人付,支付宝收款,独立开发者收款,权益管理,支付 API">
+    <link rel="canonical" href="https://ai6666.com/opcpay/docs/">
+    
+<meta name="robots" content="index,follow">
+
+<meta property="og:title" content="接入文档 · 一人付">
+<meta property="og:description" content="一人付接入文档：查看创建购买入口、查询用户权益、核销次数与积分的服务端 API。">
+<meta property="og:image" content="https://ai6666.com/static/share-icon.png">
+<meta property="og:image:alt" content="接入文档 · 一人付">
+<meta property="og:url" content="https://ai6666.com/opcpay/docs/">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="接入文档 · 一人付">
+<meta name="twitter:description" content="一人付接入文档：查看创建购买入口、查询用户权益、核销次数与积分的服务端 API。">
+<meta name="twitter:image" content="https://ai6666.com/static/share-icon.png">
+<meta name="twitter:image:alt" content="接入文档 · 一人付">
+
+    <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+    <link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32.png">
+    <link rel="icon" type="image/png" sizes="16x16" href="/static/favicon-16.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="/static/share-icon.png">
+    <link rel="stylesheet" href="/static/css/tailwind.css">
+    
+<link rel="stylesheet" href="/static/css/design-tokens.css?v=20261001-ds1">
+<link rel="stylesheet" href="/static/css/design-system.css?v=20261101-board-priority1">
+
+
+<link rel="stylesheet" href="/static/css/task_workspace.css?v=20261102-meta-row1">
+
+<link rel="stylesheet" href="/static/css/music-workspace.css?v=20261108-align1">
+<script src="/static/js/music_workspace.js?v=20261105-sidebar2" defer></script>
+
+
+
+
+
+<link rel="stylesheet" href="/static/css/mobile-navigation.css?v=20261112-compact-music1">
+<script>document.documentElement.classList.add('hh-mobile-nav-preview');if(innerWidth<=1023)document.documentElement.classList.add('hh-mobile-scroll-locked');</script>
+<script src="/static/js/mobile_page_scroll.js?v=20261105-public-scroll2" defer></script>
+<script src="/static/js/mobile_navigation.js?v=20261112-circle-canonical" defer></script>
+
+
+<link rel="stylesheet" href="/static/css/page-viewport.css?v=20261114-stable1">
+
+    <script src="/static/js/htmx.min.js"></script>
+    <meta name="csrf-token" content="0QcGBs0xhKUqnPWMPX8Ym1Dy4OprUmeTj9AQCn9Oo0258DVBF3nn4vMVy2noMntI">
+    <script>
+    var CSRF_TOKEN = document.querySelector('meta[name="csrf-token"]').content || (document.cookie.match(/csrftoken=([^;]+)/) || ['',''])[1];
+    document.addEventListener('htmx:configRequest',function(e){e.detail.headers['X-CSRFToken']=CSRF_TOKEN;});
+    // 个人资料修改后, 同步当前页面上的登录用户和音乐作者名称。
+    // 具体播放器队列由 _music_bar.html 通过 HHBar.updateUserName() 同步。
+    window.hhApplyUserDisplayName = function(userId, display) {
+        var id = String(userId || '');
+        if (!id || display === undefined || display === null) return;
+        Array.prototype.forEach.call(document.querySelectorAll('[data-hh-user-name]'), function(el) {
+            if (String(el.getAttribute('data-hh-user-name') || '') === id) el.textContent = display;
+        });
+        Array.prototype.forEach.call(document.querySelectorAll('[data-hh-user-name-title]'), function(el) {
+            if (String(el.getAttribute('data-hh-user-name-title') || '') === id) el.setAttribute('title', display);
+        });
+        if (window.HHBar && typeof window.HHBar.updateUserName === 'function') {
+            window.HHBar.updateUserName(id, display);
+        }
+    };
+    // 顶部加载条：HTMX 导航与独立 OPC 模块共用，后台轮询不触发。
+    // 后台轮询(mp3/通知)、局部刷新都不是 boosted, 不会触发, 避免进度条乱闪。
+    (function(){
+        function isBoosted(e){ return !!(e.detail && (e.detail.boosted || (e.detail.requestConfig && e.detail.requestConfig.boosted))); }
+        var bar = null, hideTimer = null;
+        function ensureBar(){
+            if (bar) return bar;
+            bar = document.createElement('div');
+            bar.id = 'hh-nav-progress';
+            bar.setAttribute('aria-hidden', 'true');
+            document.body.appendChild(bar);
+            return bar;
+        }
+        function start(){
+            var b = ensureBar();
+            if (b.classList.contains('active') && !hideTimer) return;
+            if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
+            b.classList.remove('done');
+            b.style.transition = 'none';
+            b.style.width = '0';
+            void b.offsetWidth;                       // 强制 reflow, 让下面的动画从 0 起步
+            b.classList.add('active');
+            b.style.transition = 'width 8s cubic-bezier(.1,.7,.3,1)';
+            b.style.width = '85%';                     // 慢慢爬到 85%, 等响应回来再补满
+        }
+        function done(){
+            if (!bar) return;
+            if (hideTimer) clearTimeout(hideTimer);
+            bar.style.transition = 'width .2s ease';
+            bar.style.width = '100%';
+            hideTimer = setTimeout(function(){
+                bar.classList.remove('active');
+                bar.classList.add('done');
+                bar.style.width = '0';
+                hideTimer = null;
+            }, 220);
+        }
+        document.addEventListener('hh:page-loading', start);
+        document.addEventListener('hh:page-loaded', done);
+        // OPC links intentionally bypass HTMX; show feedback before the new document arrives.
+        document.addEventListener('click', function(e){
+            if (e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+            var a = e.target;
+            while (a && a.tagName !== 'A') a = a.parentElement;
+            if (!a || a.hasAttribute('download') || (a.target && a.target !== '_self')) return;
+            if (a.protocol !== location.protocol || a.host !== location.host || !/^\/(store|opcpay)\//.test(a.pathname)) return;
+            if (a.pathname === location.pathname && a.search === location.search) return;
+            start();
+        });
+        window.addEventListener('pageshow', function(e){ if (e.persisted) done(); });
+        document.addEventListener('htmx:beforeRequest', function(e){ if (isBoosted(e)) start(); });
+        document.addEventListener('htmx:afterRequest', function(e){ if (isBoosted(e)) done(); });
+        document.addEventListener('htmx:sendError',     function(e){ if (isBoosted(e)) done(); });
+        document.addEventListener('htmx:responseError', function(e){ if (isBoosted(e)) done(); });
+    })();
+    document.addEventListener('htmx:afterSwap', function(e) {
+        var target = e.detail && e.detail.target;
+        if (!target || !target.classList || !target.classList.contains('hh-refresh-panel')) return;
+        target.classList.remove('hh-refresh-done');
+        void target.offsetWidth;
+        target.classList.add('hh-refresh-done');
+        window.setTimeout(function() {
+            if (target.classList) target.classList.remove('hh-refresh-done');
+        }, 950);
+    });
+    // Helper: run fn immediately if DOM is ready (htmx swap), else on DOMContentLoaded
+    window.hhReady = function(fn) { if (document.readyState !== 'loading') fn(); else document.addEventListener('DOMContentLoaded', fn); };
+    // Media files may become available milliseconds after HTML is rendered.
+    // Retry failed /media/ images so feed cards recover without a full refresh.
+    (function(){
+        if (window.hhMediaImageRetryInstalled) return;
+        window.hhMediaImageRetryInstalled = true;
+        var reportedImageErrors = {};
+        var imageErrorReportCount = 0;
+        function normalizedMediaSrc(src) {
+            try {
+                var url = new URL(src, window.location.href);
+                url.searchParams.delete('_hh_retry');
+                return url.href;
+            } catch(e) {
+                return src || '';
+            }
+        }
+        function isLocalMediaImage(img) {
+            if (!img || img.tagName !== 'IMG' || !img.src) return false;
+            try {
+                var url = new URL(img.src, window.location.href);
+                return url.pathname.indexOf('/media/') === 0 || url.pathname.indexOf('/media-fallback/') === 0;
+            } catch(e) {
+                return false;
+            }
+        }
+        function fallbackMediaSrc(src) {
+            try {
+                var url = new URL(src, window.location.href);
+                if (url.pathname.indexOf('/media-fallback/') === 0) {
+                    url.searchParams.set('_hh_retry', String(Date.now()));
+                    return url.href;
+                }
+                if (url.pathname.indexOf('/media/') !== 0) return '';
+                var fallback = new URL('/media-fallback/' + url.pathname.slice('/media/'.length), window.location.href);
+                fallback.searchParams.set('_hh_retry', String(Date.now()));
+                return fallback.href;
+            } catch(e) {
+                return '';
+            }
+        }
+        function mediaImageContext(img) {
+            var card = img.closest ? img.closest('[id^="moment-"],[id^="moment-m-"],[id^="moment-d-"]') : null;
+            return {
+                page_url: window.location.href,
+                page_path: window.location.pathname,
+                page_query: window.location.search.replace(/^\?/, ''),
+                src: normalizedMediaSrc(img.currentSrc || img.src || ''),
+                original_src: img.getAttribute('data-hh-original-src') || '',
+                retry_count: img.getAttribute('data-hh-retry-count') || '0',
+                is_fallback: (img.src || '').indexOf('/media-fallback/') >= 0,
+                element_id: img.id || '',
+                element_class: img.className || '',
+                card_id: card ? card.id : '',
+                natural_width: img.naturalWidth || 0,
+                natural_height: img.naturalHeight || 0
+            };
+        }
+        function reportMediaImageError(img) {
+            if (!isLocalMediaImage(img) || imageErrorReportCount >= 10) return;
+            var context = mediaImageContext(img);
+            var key = context.page_path + '|' + context.src + '|' + context.retry_count;
+            if (reportedImageErrors[key]) return;
+            reportedImageErrors[key] = true;
+            imageErrorReportCount += 1;
+            try {
+                fetch('/feedback/client-error-log/', {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    keepalive: true,
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRFToken': CSRF_TOKEN,
+                        'X-Requested-With': 'XMLHttpRequest'
+                    },
+                    body: JSON.stringify({
+                        event: context.is_fallback ? 'image_fallback_failed' : 'image_load_failed',
+                        category: 'web_image',
+                        details: context
+                    })
+                }).catch(function(){});
+            } catch(e) {}
+        }
+        window.hhRetryMediaImage = function(img) {
+            if (!isLocalMediaImage(img)) return;
+            var count = parseInt(img.getAttribute('data-hh-retry-count') || '0', 10);
+            if (count >= 2) {
+                reportMediaImageError(img);
+                return;
+            }
+            var original = img.getAttribute('data-hh-original-src') || normalizedMediaSrc(img.src);
+            img.setAttribute('data-hh-original-src', original);
+            img.setAttribute('data-hh-retry-count', String(count + 1));
+            var delay = [500, 1800][count] || 1800;
+            setTimeout(function(){
+                if (!document.documentElement.contains(img)) return;
+                var fallback = fallbackMediaSrc(original || img.src);
+                if (fallback) {
+                    img.src = fallback;
+                    return;
+                }
+                try {
+                    var retryUrl = new URL(original, window.location.href);
+                    retryUrl.searchParams.set('_hh_retry', String(Date.now()));
+                    img.src = retryUrl.href;
+                } catch(e) {
+                    img.src = original + (original.indexOf('?') >= 0 ? '&' : '?') + '_hh_retry=' + Date.now();
+                }
+            }, delay);
+        };
+        document.addEventListener('error', function(e) {
+            if (e.target && e.target.tagName === 'IMG') {
+                window.hhRetryMediaImage(e.target);
+            }
+        }, true);
+        document.addEventListener('load', function(e) {
+            if (e.target && e.target.tagName === 'IMG') {
+                e.target.removeAttribute('data-hh-retry-count');
+            }
+        }, true);
+    })();
+    </script>
+    <style>
+        /* sticky footer：内容短时把页脚顶到视口底部，避免页脚浮在页面中间、下方留白 */
+        body { display: flex; flex-direction: column; min-height: 100dvh; }
+        /* #hh-main 带 mx-auto，在 flex 容器里 auto margin 会让它收缩到内容宽；
+           width:100% 恢复满宽（再由 max-w-7xl 限到 1280 居中），避免列被压窄。
+           min-width:0 防止 flex 项默认 min-width:auto(=min-content) 被内部 nowrap 行
+           (如分轨按钮行未收起时)撑得比视口还宽 → 横向溢出/右侧滑不过来。 */
+        #hh-main { flex: 1 0 auto; width: 100%; min-width: 0; }
+        body > footer { flex-shrink: 0; }
+        .glass-nav { backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+        @keyframes pulse-scale { 0%,100% { transform: scale(1); } 50% { transform: scale(1.15); } }
+        @keyframes hh-refresh-spin { to { transform: rotate(360deg); } }
+        @keyframes hh-refresh-done {
+            0% { box-shadow: 0 0 0 0 rgba(13, 148, 136, .34); border-color: rgba(13, 148, 136, .42); }
+            45% { box-shadow: 0 0 0 4px rgba(13, 148, 136, .16); border-color: rgba(13, 148, 136, .55); background-color: rgba(240, 253, 250, .92); }
+            100% { box-shadow: 0 0 0 0 rgba(13, 148, 136, 0); }
+        }
+        .hh-refresh-btn {
+            position: relative;
+            transition: background-color .15s ease, box-shadow .15s ease, opacity .15s ease, transform .15s ease;
+        }
+        .hh-refresh-btn::before,
+        .hh-refresh-btn::after {
+            display: none;
+        }
+        .hh-refresh-btn:focus-visible {
+            outline: 2px solid rgba(13, 148, 136, .55);
+            outline-offset: 2px;
+        }
+        .hh-refresh-btn .hh-refresh-spinner { display: none; }
+        .hh-refresh-btn.htmx-request {
+            pointer-events: none;
+            opacity: .92;
+            background: #0f766e !important;
+            box-shadow: 0 0 0 3px rgba(13, 148, 136, .18);
+            color: transparent !important;
+        }
+        .hh-refresh-btn.htmx-request > * {
+            visibility: hidden;
+        }
+        .hh-refresh-btn.htmx-request::before {
+            content: "";
+            display: block;
+            position: absolute;
+            left: .75rem;
+            top: 50%;
+            margin-top: -.4375rem;
+            width: .875rem;
+            height: .875rem;
+            border: 2px solid rgba(255, 255, 255, .45);
+            border-top-color: #fff;
+            border-radius: 9999px;
+            animation: hh-refresh-spin .75s linear infinite;
+        }
+        .hh-refresh-btn.htmx-request::after {
+            content: "刷新中";
+            display: block;
+            position: absolute;
+            left: 1.95rem;
+            right: .75rem;
+            top: 50%;
+            transform: translateY(-50%);
+            color: #fff;
+            font-size: .75rem;
+            line-height: 1rem;
+            white-space: nowrap;
+        }
+        .hh-refresh-panel.hh-refresh-done {
+            animation: hh-refresh-done 900ms ease-out;
+        }
+        /* HTMX 与 OPC 页面导航共用；后台轮询/局部刷新不触发。 */
+        #hh-nav-progress {
+            position: fixed; top: 0; left: 0; height: 3px; width: 0;
+            background: linear-gradient(90deg,#6366f1,#a855f7,#ec4899);
+            box-shadow: 0 0 8px rgba(168,85,247,.55);
+            z-index: 9999; opacity: 0; pointer-events: none; border-top-right-radius: 3px; border-bottom-right-radius: 3px;
+        }
+        #hh-nav-progress.active { opacity: 1; }
+        #hh-nav-progress.done { opacity: 0; transition: opacity .3s ease, width .2s ease; }
+        /* 永远不允许横向溢出: 内容最宽 = 屏幕 100%. 用 clip 不用 hidden 以免破坏 sticky 顶栏 (sticky 在 overflow:hidden 容器里会失效). */
+        html, body { max-width: 100vw; overflow-x: clip; }
+        /* clip 不支持的旧浏览器降级 */
+        @supports not (overflow: clip) { html, body { overflow-x: hidden; } }
+        /* 兜底: 图片/视频自适应不撑宽 */
+        img, video, iframe { max-width: 100%; height: auto; }
+        /* 生产静态 CSS 未覆盖 Tailwind 任意 z-index 时, 弹窗遮罩会变成 z-index:auto 覆盖点击。 */
+        .z-\[60\] { z-index: 60; }
+        .z-\[69\] { z-index: 69; }
+        .z-\[70\] { z-index: 70; }
+        .z-\[71\] { z-index: 71; }
+        .z-\[9998\] { z-index: 9998; }
+        .z-\[9999\] { z-index: 9999; }
+        .z-\[10000\] { z-index: 10000; }
+        @media (max-width: 420px) {
+            .hh-mobile-music-pill {
+                padding-left: 8px;
+                padding-right: 8px;
+                font-size: 10px;
+            }
+            .hh-mobile-music-new {
+                display: none;
+            }
+        }
+        #mobileMenu.hh-mobile-menu-panel {
+            position: absolute;
+            top: 100%;
+            left: 16px;
+            right: 16px;
+            min-height: 0;
+            max-height: calc(100vh - 64px);
+            max-height: calc(100dvh - 64px);
+            overflow-y: auto;
+            overscroll-behavior: contain;
+            -webkit-overflow-scrolling: touch;
+        }
+        @media (min-width: 640px) and (max-width: 1023px) {
+            #mobileMenu.hh-mobile-menu-panel { left: 24px; right: 24px; }
+        }
+        .hh-mobile-menu-group {
+            margin-top: 10px;
+        }
+        .hh-mobile-menu-group:first-child {
+            margin-top: 0;
+        }
+        .hh-mine-chevron {
+            transition: transform .2s ease;
+        }
+        details[open] > summary .hh-mine-chevron {
+            transform: rotate(180deg);
+        }
+        .hh-mobile-menu-primary-links > .hh-mobile-menu-item {
+            min-height: 44px;
+        }
+        .hh-mobile-menu-list {
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+            margin-left: 8px;
+            padding-left: 10px;
+            border-left: 1px solid #e5e7eb;
+        }
+        .hh-mobile-menu-item {
+            display: flex;
+            align-items: center;
+            min-height: 36px;
+            padding: 8px 11px;
+            border-radius: 8px;
+            color: #374151;
+            font-size: 14px;
+            font-weight: 600;
+        }
+        .hh-mobile-menu-item:hover {
+            background: #f8fafc;
+            color: #111827;
+        }
+        .hh-mobile-menu-item-primary {
+            color: #be185d;
+            font-weight: 800;
+        }
+        .hh-user-menu {
+            width: 288px;
+            max-height: calc(100vh - 96px);
+            overflow-y: auto;
+        }
+        .hh-user-menu-section {
+            padding: 10px 16px 5px;
+            font-size: 12px;
+            line-height: 1;
+            font-weight: 800;
+            color: #94a3b8;
+        }
+        .hh-user-menu-identity {
+            margin: 0 22px 10px;
+            padding-bottom: 10px;
+            border-bottom: 1px solid #f3f4f6;
+        }
+        .hh-user-identity {
+            display: block;
+            flex: 1;
+            min-width: 0;
+        }
+        .hh-user-identity-name {
+            display: block;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            color: #374151;
+            font-size: 14px;
+            font-weight: 600;
+        }
+        .hh-account-id {
+            display: flex;
+            align-items: center;
+            color: #9ca3af;
+            font-size: 11px;
+            font-weight: 400;
+            line-height: 18px;
+            white-space: nowrap;
+        }
+        .hh-account-id-copy {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+            width: 26px;
+            height: 26px;
+            margin-left: 2px;
+            padding: 0;
+            border: 0;
+            border-radius: 5px;
+            background: transparent;
+            color: inherit;
+            cursor: pointer;
+            box-sizing: border-box;
+            touch-action: manipulation;
+            -webkit-appearance: none;
+        }
+        .hh-account-id-copy:hover, .hh-account-id-copy:focus-visible {
+            background: #f3f4f6;
+            color: #6b7280;
+        }
+        .hh-user-menu-list {
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+            margin: 0 12px 6px;
+            padding-left: 10px;
+            border-left: 1px solid #e5e7eb;
+        }
+        .hh-user-menu-item {
+            display: flex;
+            align-items: center;
+            min-height: 34px;
+            padding: 7px 10px;
+            border-radius: 8px;
+            color: #374151;
+            font-size: 14px;
+            font-weight: 600;
+            text-decoration: none;
+        }
+        .hh-user-menu-item:hover {
+            background: #f8fafc;
+            color: #111827;
+        }
+        .hh-user-menu button.hh-user-menu-item {
+            border: 0;
+            background: transparent;
+            font-family: inherit;
+            cursor: pointer;
+        }
+    </style>
+    
+    <link rel="stylesheet" href="/static/css/pk1_header.css?v=20261106-4">
+    
+
+<script>
+document.documentElement.classList.add('opcpay-js');
+(function () {
+    var media = document.querySelectorAll('audio, video');
+    for (var i = 0; i < media.length; i++) { try { media[i].pause(); } catch (_) {} }
+    try { sessionStorage.removeItem('hhMp_resume'); sessionStorage.removeItem('hhBar_state'); } catch (_) {}
+})();
+</script>
+<link rel="stylesheet" href="/opcpay-static/assets/main-site-BVj9Q6fS.css">
+
+
+
+
+<style>#hh-main{max-width:none;padding:0;background:#fff}body>footer{display:none}.opcpay-js #opcpay-app>.opcpay-seo-preview{display:none}</style>
+<style>#opcpay-app>.opcpay-seo-preview{padding:40px clamp(20px,5vw,80px);max-width:1200px;margin:auto;color:#292524}#opcpay-app>.opcpay-seo-preview h1{font-size:clamp(28px,4vw,42px);line-height:1.25;font-weight:700;margin:0 0 12px}#opcpay-app>.opcpay-seo-preview p{line-height:1.7;margin:0 0 20px}#opcpay-app>.opcpay-seo-preview ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;list-style:none;padding:0}#opcpay-app>.opcpay-seo-preview li a{display:block;padding:16px;border:1px solid #e7e5e4;border-radius:12px;color:#9f1d35;text-decoration:none}</style>
+
+    
+</head>
+<body data-pc-header-preview="1" class="h-full bg-gray-50 text-gray-900" hx-boost="true" hx-select="#hh-main" hx-target="#hh-main" hx-swap="innerHTML show:window:top">
+    <input type="hidden" name="csrfmiddlewaretoken" value="0QcGBs0xhKUqnPWMPX8Ym1Dy4OprUmeTj9AQCn9Oo0258DVBF3nn4vMVy2noMntI">
+    <!-- Gradient accent line -->
+    <div class="hh-ui hh-site-accent h-1 bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-500"></div>
+
+    
+<header id="hh-stitch31-inactive" data-hh-stitch31-header hx-boost="false" class="h-16 bg-white border-b border-slate-100 px-6 sm:px-10 flex items-center justify-between sticky top-0 z-30">
+<!-- Left: Logo & Navigation Tabs -->
+<div class="flex items-center space-x-8">
+<!-- Lightning Icon Logo -->
+<a class="flex items-center justify-center w-9 h-9 rounded-xl text-white shadow-sm hover:opacity-95 transition-opacity" data-purpose="app-logo" aria-label="火了没首页" href="/store/">
+<img src="/static/favicon.svg" width="36" height="36" class="w-full h-full" alt="火了没">
+</a>
+<!-- Primary Navigation Links -->
+<nav class="hidden md:flex items-center space-x-7 text-sm font-medium" data-purpose="primary-nav">
+<a class="text-slate-700 hover:text-slate-950 transition-colors" href="/store/">火了没</a>
+<a class="text-slate-700 hover:text-slate-950 transition-colors" href="/tasks/">AI发工资</a>
+<a class="font-bold text-slate-900 transition-colors" aria-current="page" href="/opcpay/">一人付</a>
+<a class="text-slate-700 hover:text-slate-950 transition-colors" href="/music/">生成音乐</a>
+<a class="text-slate-700 hover:text-slate-950 transition-colors" href="/circle/">碳基圈</a>
+</nav>
+</div>
+<!-- Right: Notifications & User Avatar -->
+<div class="flex items-center" style="gap:20px" data-purpose="user-actions">
+
+<a href="/circle/?compose=post" hx-boost="false" data-hh-community-publish aria-label="发布动态" hidden style="display:none;min-height:44px;align-items:center;gap:4px;white-space:nowrap;box-sizing:border-box;background:#1664f3;color:#fff;border-radius:12px;padding:7px 13px;font-size:13px;font-weight:500;line-height:20px;text-decoration:none"><span aria-hidden="true" style="font-size:18px;line-height:1">＋</span>发布动态</a>
+
+
+<a href="/accounts/login/" class="text-sm font-medium text-slate-600 hover:text-slate-900">登录</a>
+
+</div>
+</header>
+
+    <!-- Navbar -->
+    <nav id="hh-navbar" data-hh-legacy-navbar class="hh-ui glass-nav bg-white/80 sticky top-0 z-50 border-b border-gray-200/50 shadow-sm">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex items-center justify-between h-16">
+                <!-- Left: 主导航(PC) -->
+                <div class="hidden lg:flex items-center gap-2 text-sm">
+                    <a href="/" hx-boost="false" class="pc-nav-logo" aria-label="碳基圈首页"><img src="/static/favicon.svg" width="32" height="32" alt=""></a>
+                    <a href="/store/" hx-boost="false" class="px-3 py-2 rounded-lg text-gray-600 hover:text-pink-600 hover:bg-pink-50 transition-all duration-200 font-medium whitespace-nowrap">火了没</a>
+                    <a href="/tasks/" hx-boost="false" class="px-3 py-2 rounded-lg text-gray-600 hover:text-pink-600 hover:bg-pink-50 transition-all duration-200 font-medium whitespace-nowrap">任务</a>
+                    <a href="/opcpay/" hx-boost="false" class="px-3 py-2 rounded-lg text-gray-600 hover:text-pink-600 hover:bg-pink-50 transition-all duration-200 font-medium whitespace-nowrap">一人付</a>
+                    <a href="/music/" class="relative px-3 py-2 rounded-lg font-bold text-white transition-all duration-200 whitespace-nowrap" style="background:linear-gradient(135deg,#ec4899,#f97316);box-shadow:0 4px 12px -2px rgba(236,72,153,0.4);">生成音乐</a>
+                    <a href="/circle/" hx-boost="false" class="px-3 py-2 rounded-lg text-gray-600 hover:text-pink-600 hover:bg-pink-50 transition-all duration-200 font-medium whitespace-nowrap">碳基圈</a>
+
+                </div>
+
+                <!-- Right: 通知/用户 -->
+                <div class="hidden lg:flex items-center gap-2 text-sm">
+                    <div id="hh-store-header-actions" hidden></div>
+                    <div class="w-px h-6 bg-gray-200 mx-1"></div>
+                    
+                        <a hx-boost="false" href="/accounts/login/" class="px-3 py-2 rounded-lg text-gray-600 hover:text-indigo-600 hover:bg-indigo-50 transition-all duration-200 font-medium">登录</a>
+                    
+                </div>
+
+                <!-- Mobile buttons -->
+                <div class="flex items-center gap-1.5 lg:hidden flex-shrink-0 ml-auto">
+                    <button data-hh-menu-toggle type="button" aria-label="打开导航菜单" aria-expanded="false" aria-controls="mobileMenu" onclick="hhToggleMobileMenu(this)" class="p-2 rounded-lg text-gray-600 hover:bg-gray-100 transition-colors">
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Mobile menu dropdown -->
+            <div id="mobileMenu" class="hh-mobile-menu-panel hidden lg:hidden border-t border-gray-200/50 pb-4 pt-2 px-4 bg-white">
+                
+                <div class="flex flex-col gap-1">
+                    <div class="hh-mobile-menu-primary-links flex flex-col gap-1">
+                        <a href="/store/" hx-boost="false" class="hh-mobile-menu-item hh-mobile-menu-item-primary">火了没</a>
+                        <a href="/tasks/" hx-boost="false" class="hh-mobile-menu-item hh-mobile-menu-item-primary">任务</a>
+                        <a href="/circle/" hx-boost="false" class="hh-mobile-menu-item hh-mobile-menu-item-primary">碳基圈</a>
+                        <a href="/opcpay/" hx-boost="false" class="hh-mobile-menu-item hh-mobile-menu-item-primary">一人付</a>
+                        <a href="/music/" class="hh-mobile-menu-item hh-mobile-menu-item-primary">生成音乐</a>
+                    </div>
+                    <div class="border-t border-gray-100 mt-1 pt-1 flex flex-col gap-2">
+                        <a hx-boost="false" href="/accounts/login/" class="text-center px-4 py-2.5 rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-50 font-medium text-sm">登录</a>
+                    </div>
+                </div>
+                
+            </div>
+        </div>
+    </nav>
+    <script src="/static/js/pk1_header.js?v=20261114-circle-publish"></script>
+    <script>
+    (function () {
+        var nav = document.getElementById('hh-navbar');
+        if (!nav || nav.getAttribute('data-hh-focus-ready') === '1') return;
+        nav.setAttribute('data-hh-focus-ready', '1');
+        function pointerFocus() { nav.setAttribute('data-hh-focus-input', 'pointer'); }
+        nav.addEventListener('mousedown', pointerFocus, true);
+        nav.addEventListener('touchstart', pointerFocus, true);
+        document.addEventListener('keydown', function () {
+            nav.removeAttribute('data-hh-focus-input');
+        }, true);
+    })();
+    </script>
+    
+    <div id="mobileMenuOverlay" class="hidden lg:hidden fixed inset-0 bg-black/40" style="z-index:30;" onclick="hhCloseNavigationMenus()"></div>
+
+    <script>
+    // 汉堡菜单打开时, 点任意链接/按钮都立刻收起菜单 —— 不只是菜单内部的项,
+    // 也包含菜单外的站内入口（hx-boost 导航只 swap
+    // #hh-main, 持久 header 里的 #mobileMenu 不会自动关, 会盖在新页面上)。
+    // 排除汉堡按钮自己和二级弹窗入口:弹窗打开时保留原菜单与底层布局不动。
+    // Delegated on body so it survives hx-select-oob navbar replacements
+    // (the <nav> gets swapped on every boosted navigation).
+    document.body.addEventListener('click', function(e) {
+      var menu = document.getElementById('mobileMenu');
+      if (!menu || menu.classList.contains('hidden')) return;   // 菜单没开就不管
+      var el = e.target.closest('a, button');
+      if (!el) return;                                          // 折叠 summary / 遮罩等非链接不处理
+      if (el.closest('[data-hh-menu-toggle]')) return;          // 汉堡按钮本身交给它自己 toggle
+      if (el.getAttribute('data-hh-account-open') !== null || el.getAttribute('data-hh-account-back') !== null) return;
+      if (el.getAttribute('data-hh-more-open') !== null) return;// 更多也在原菜单上层弹出,背景保持不变
+      menu.classList.add('hidden');
+      var overlay = document.getElementById('mobileMenuOverlay');
+      if (overlay) overlay.classList.add('hidden');
+    });
+
+    </script>
+
+    
+    
+    
+    
+    <main id="hh-main" hx-history-elt class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 pb-8 sm:py-8">
+        <span hidden data-hh-mobile-navigation-state="preview"></span>
+        
+        
+
+        
+
+        
+        
+<div hx-boost="false" data-hh-popup-blocker data-hh-player-disabled><div id="opcpay-app" aria-busy="true">
+<section class="opcpay-seo-preview"><h1>一人付接入文档</h1><p>一人付接入文档：查看创建购买入口、查询用户权益、核销次数与积分的服务端 API。</p><a href="/opcpay/">了解一人付</a></section>
+
+</div><div id="opcpay-load-error" hidden><p role="alert" style="padding:24px">页面加载失败，请<a href="" onclick="location.reload();return false">刷新重试</a>。</p></div><noscript>请启用 JavaScript 后刷新页面。</noscript></div>
+<script id="opcpay-initial-session" type="application/json">{"version": 1, "user": null, "csrf": "", "sms_enabled": false, "funding_enabled": false, "auth_origin": "", "auth_client": false, "auth_identity": ""}</script>
+<script id="opcpay-preview-config" type="application/json">{"enabled": true}</script>
+<script id="opcpay-phone-config" type="application/json">{"sms_enabled": true, "captcha_app_id": "199613399"}</script>
+<script>
+document.body.setAttribute('hx-boost','false');window.hhMusicFailureBlock=true;
+(function(){
+    var root = document.getElementById('opcpay-app');
+    var fallback = document.getElementById('opcpay-load-error');
+    document.dispatchEvent(new Event('hh:page-loading'));
+    function fail(){
+        if (root.getAttribute('aria-busy') !== 'true') return;
+        root.setAttribute('aria-busy','false');
+        // Vue may already own this subtree while an async route is still loading.
+        // Keep its anchors/children intact so a late successful load can recover.
+        fallback.hidden = false;
+        document.dispatchEvent(new Event('hh:page-loaded'));
+    }
+    var timer = setTimeout(fail, 30000);
+    var observer;
+    function ready(){clearTimeout(timer);if(observer)observer.disconnect();fallback.hidden=true;root.setAttribute('aria-busy','false');}
+    document.addEventListener('hh:opcpay-ready', ready);
+    document.addEventListener('hh:opcpay-error', function(){clearTimeout(timer);fail();});
+    // Rolling-release compatibility with the previous Vue bundle, which has no ready event.
+    if (window.MutationObserver) {
+        observer = new MutationObserver(function(){
+            if (root.hasAttribute('data-v-app') && root.querySelector('.onepay')) {
+                ready();document.dispatchEvent(new Event('hh:page-loaded'));
+            }
+        });
+        observer.observe(root,{childList:true,subtree:true,attributes:true,attributeFilter:['data-v-app']});
+    }
+})();
+</script>
+<script type="module" src="/opcpay-static/assets/main-site-BtJmry6r.js" onerror="document.dispatchEvent(new Event('hh:opcpay-error'))"></script>
+
+        
+
+        
+        
+
+        
+    </main>
+
+        
+        
+        <div id="featureAnnouncementPopup"
+             data-feature-key="campaign_20261105021440_e4def40c"
+             class="fixed inset-0 z-[69] hidden items-center justify-center p-4"
+             style="background:rgba(15,23,42,0.55);">
+            <div class="relative w-full max-w-sm bg-white rounded-2xl p-6 shadow-2xl" onclick="event.stopPropagation()">
+                <div class="text-center mb-4">
+                    <div class="inline-flex items-center justify-center w-14 h-14 rounded-2xl mb-3"
+                         style="background:linear-gradient(135deg,#fdf2f8,#eef2ff);font-size:30px;">
+                        🎉
+                    </div>
+                    <h3 class="text-xl font-extrabold text-gray-900 leading-snug">
+                        AI给人类发工资上线
+                    </h3>
+                </div>
+                <div class="text-sm text-gray-600 leading-relaxed mb-5 text-center">
+                    体验AI产品，获取收益。需要用户可以发任务获取，按照转化付费。目前只在网页版 <br>ai6666.com/tasks/
+                </div>
+                
+                <div class="flex items-center gap-2">
+                    <button type="button" onclick="hhFeatureAnnouncementDismiss()"
+                        class="flex-1 py-2.5 rounded-lg text-sm text-gray-600 bg-gray-100 hover:bg-gray-200 font-semibold">
+                        知道了
+                    </button>
+                    
+                    <a href="https://ai6666.com/tasks/"
+                       onclick="hhFeatureAnnouncementGo()"
+                       class="flex-1 py-2.5 rounded-lg text-sm text-white font-bold text-center"
+                       style="background:linear-gradient(135deg,#ec4899,#8b5cf6,#f97316);box-shadow:0 4px 14px -2px rgba(236,72,153,0.45);">
+                        查看
+                    </a>
+                    
+                </div>
+            </div>
+        </div>
+        <script>
+        (function(){
+            var popup = document.getElementById('featureAnnouncementPopup');
+            if (!popup) return;
+            var featureKey = popup.dataset.featureKey || '';
+            var storageKey = 'hh_feature_seen_' + featureKey;
+            function getSeen(){
+                try { return localStorage.getItem(storageKey) === '1'; } catch(e) { return false; }
+            }
+            function setSeen(){
+                try { localStorage.setItem(storageKey, '1'); } catch(e) {}
+            }
+            function postSeen(){
+                if (!featureKey) return;
+                var body = new URLSearchParams();
+                body.set('key', featureKey);
+                fetch('/notifications/feature-announcement/dismiss/', {
+                    method: 'POST',
+                    headers: {'X-CSRFToken': CSRF_TOKEN, 'X-Requested-With': 'XMLHttpRequest'},
+                    credentials: 'same-origin',
+                    keepalive: true,
+                    body: body,
+                }).catch(function(){});
+            }
+            function closeAndRemember(){
+                setSeen();
+                popup.classList.add('hidden');
+                popup.classList.remove('flex');
+                postSeen();
+            }
+            window.hhFeatureAnnouncementDismiss = closeAndRemember;
+            window.hhFeatureAnnouncementGo = closeAndRemember;
+            // 弹窗在 #hh-main 之外，hx-boost 翻页不会移除它（这正是它「扫码期间一直在」的原因）；
+            // 但翻到登录/支付等流程页时要主动藏起来，避免遮挡办事流程，回到内容页再显示。
+            var FLOW_PREFIXES = ['/pay/','/accounts/login/','/accounts/register/','/accounts/forgot/','/accounts/reset/','/accounts/verify-email/','/feedback/dashboard/','/api/'];
+            function onFlowPage(){
+                var p = window.location.pathname || '';
+                return FLOW_PREFIXES.some(function(pre){ return p.indexOf(pre) === 0; });
+            }
+            function show(){ popup.classList.remove('hidden'); popup.classList.add('flex'); }
+            function hide(){ popup.classList.add('hidden'); popup.classList.remove('flex'); }
+            document.body.addEventListener('htmx:afterSettle', function(){
+                if (getSeen() || !document.body.contains(popup)) return;
+                if (onFlowPage()) hide(); else show();
+            });
+            if (getSeen()) {
+                popup.remove();
+                return;
+            }
+            if (onFlowPage()) { return; }
+            requestAnimationFrame(show);
+        })();
+        </script>
+        
+
+    
+    
+
+<nav id="hh-mobile-navigation" class="hh-mobile-navigation hh-mobile-navigation--six" aria-label="主导航" hx-boost="false">
+ <div class="hh-mobile-navigation-items">
+  <a href="/store/"><span class="hh-mobile-symbol" aria-hidden="true">local_fire_department</span>
+<span>火了没</span></a>
+  <a href="/tasks/"><span class="hh-mobile-symbol" aria-hidden="true">task_alt</span>
+<span>任务</span></a>
+  <a href="/music/" class="hh-mobile-navigation-create-compact"><span class="hh-mobile-navigation-music-icon" aria-hidden="true"></span><span>生成音乐</span></a>
+  <a href="/opcpay/" aria-current="page"><span class="hh-mobile-symbol" aria-hidden="true">account_balance_wallet</span>
+<span>一人付</span></a>
+  <a href="/circle/"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3"/><path d="M6 20v-2a6 6 0 0 1 12 0v2M18 5a3 3 0 0 1 0 6M21 20v-2a6 6 0 0 0-2-4.5M6 5a3 3 0 0 0 0 6M3 20v-2a6 6 0 0 1 2-4.5"/></svg><span>碳基圈</span></a>
+  <a href="/accounts/login/?next=/opcpay/docs/"><span class="hh-mobile-symbol" aria-hidden="true">person</span>
+<span>登录</span></a>
+ </div>
+</nav>
+
+
+
+    <footer class="border-t border-gray-200 mt-8">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5">
+            <div class="flex flex-col sm:flex-row items-center justify-between gap-4">
+                <div class="flex items-center gap-2">
+                    <div class="w-6 h-6 bg-gradient-to-br from-indigo-600 to-purple-600 rounded-md flex items-center justify-center">
+                        <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+                    </div>
+                    <span class="text-sm font-semibold text-gray-500">碳基圈</span>
+                </div>
+                <a href="/about/" class="text-sm text-gray-400 hover:text-indigo-600 transition-colors">关于碳基圈</a>
+            </div>
+            <div class="mt-3 pt-3 border-t border-gray-100 text-center">
+                <a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener" class="inline-flex items-center gap-1.5 text-xs text-gray-300 hover:text-gray-500 transition-colors">
+                    <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
+                    蜀ICP备2025127594号-4
+                </a>
+            </div>
+        </div>
+    </footer>
+<script src="/static/js/account_menu.js?v=20261106-preview-trigger" defer></script>
+<script>
+function hhCopyAccountId(button, event) {
+    if (event) {
+        event.preventDefault();
+        event.stopPropagation();
+    }
+    var id = button.getAttribute('data-hh-copy-user-id');
+    if (!id) return;
+    function copied() { showToast(gettext('ID 已复制')); }
+    function fallback() {
+        var textarea = document.createElement('textarea');
+        textarea.value = id;
+        textarea.setAttribute('readonly', '');
+        textarea.setAttribute('data-hh-account-copy-helper', '');
+        textarea.style.cssText = 'position:fixed;left:-9999px;top:0;font-size:16px;opacity:0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        textarea.setSelectionRange(0, id.length);
+        var ok = false;
+        try { ok = document.execCommand('copy'); } catch (error) {}
+        document.body.removeChild(textarea);
+        button.focus();
+        if (ok) copied();
+        else showToast(gettext('复制失败，请手动复制 ID'));
+    }
+    if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(id).then(copied, fallback);
+    } else {
+        fallback();
+    }
+}
+function copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) {
+        return navigator.clipboard.writeText(text).catch(function() {
+            return fallbackCopy(text);
+        });
+    }
+    return fallbackCopy(text);
+}
+function fallbackCopy(text) {
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    try { document.execCommand('copy'); } catch(e) {}
+    document.body.removeChild(ta);
+    return Promise.resolve();
+}
+function shareHome(e) {
+    if (e && e.preventDefault) e.preventDefault();
+    window.location.href = '/invite/';
+    return false;
+}
+// 兼容历史通知和旧模板：?share=1 / shareHome() 统一进入邀请独立页。
+if (/(?:^|[?&])share=1(?:&|$)/.test(location.search) && location.pathname !== '/invite/') {
+    setTimeout(function(){ shareHome(); }, 300);
+}
+</script>
+<script>
+// Convert <time datetime> tags to local timezone. Global so external templates
+// (tasks/circle/feedback) can call convertTimes(node) after htmx fragment swaps.
+function convertTimes(root) {
+    function pad(n){ return n < 10 ? '0' + n : '' + n; }
+    var nodes = (root || document).querySelectorAll('time[datetime]');
+    for (var i = 0; i < nodes.length; i++) {
+        var el = nodes[i];
+        var fmt = el.getAttribute('data-fmt') || 'datetime';
+        if (fmt === 'relative') continue;
+        var d = new Date(el.getAttribute('datetime'));
+        if (isNaN(d.getTime())) continue;
+        var y = d.getFullYear(), m = d.getMonth() + 1, day = d.getDate();
+        var h = pad(d.getHours()), min = pad(d.getMinutes());
+        if (fmt === 'date') el.textContent = y + '-' + pad(m) + '-' + pad(day);
+        else if (fmt === 'full') el.textContent = y + '-' + pad(m) + '-' + pad(day) + ' ' + h + ':' + min;
+        else el.textContent = m + gettext('月') + day + gettext('日 ') + h + ':' + min;
+    }
+}
+window._convertTimes = convertTimes;
+convertTimes();
+document.addEventListener('DOMContentLoaded', function(){ convertTimes(document); });
+document.addEventListener('htmx:afterSettle', function(e){ convertTimes(e.target); });
+
+// Character counter: charCounter(inputEl, hintEl, maxLen)
+function charCounter(input, hint, max) {
+    function update() {
+        var len = input.value.length;
+        hint.textContent = len + ' / ' + max;
+        if (len > max) { hint.className = 'text-xs mt-1 text-right text-red-500 font-semibold'; }
+        else if (len >= max * 0.9) { hint.className = 'text-xs mt-1 text-right text-amber-500'; }
+        else { hint.className = 'text-xs mt-1 text-right text-gray-400'; }
+    }
+    input.addEventListener('input', update);
+    update();
+}
+
+// Text clamp: auto-truncate .clamp-text to 3 lines with inline expand/collapse
+function initClampText(root) {
+    (root || document).querySelectorAll('.clamp-text').forEach(function(el) {
+        if (el.dataset.clamped) return;
+        el.dataset.clamped = '1';
+
+        var lh = parseFloat(window.getComputedStyle(el).lineHeight) || 24;
+        var maxH = Math.round(lh * 3);
+        if (el.scrollHeight <= maxH + 2) return;
+
+        // Clamp via maxHeight (no CSS ellipsis dots)
+        el.style.overflow = 'hidden';
+        el.style.maxHeight = maxH + 'px';
+
+        // Wrap el in its own relative container so overlay always aligns to el's bottom
+        var wrapper = document.createElement('span');
+        wrapper.style.cssText = 'position:relative;display:block';
+        el.parentNode.insertBefore(wrapper, el);
+        wrapper.appendChild(el);
+
+        var overlay = document.createElement('span');
+        overlay.style.cssText = 'position:absolute;bottom:0;right:0;padding-left:40px;background:linear-gradient(to right,transparent,#fff 45%);';
+        var expandBtn = document.createElement('button');
+        expandBtn.type = 'button';
+        expandBtn.className = 'text-xs text-indigo-600 hover:text-indigo-800 font-medium';
+        expandBtn.textContent = gettext('展开');
+        overlay.appendChild(expandBtn);
+        wrapper.appendChild(overlay);
+
+        var collapseBtn = document.createElement('button');
+        collapseBtn.type = 'button';
+        collapseBtn.className = 'text-xs text-indigo-600 hover:text-indigo-800 font-medium ml-1';
+        collapseBtn.textContent = gettext('收起');
+        collapseBtn.style.display = 'none';
+        el.insertAdjacentElement('afterend', collapseBtn);
+
+        expandBtn.onclick = function() {
+            el.style.maxHeight = 'none';
+            el.style.overflow = 'visible';
+            overlay.style.display = 'none';
+            collapseBtn.style.display = 'inline';
+        };
+        collapseBtn.onclick = function() {
+            el.style.maxHeight = maxH + 'px';
+            el.style.overflow = 'hidden';
+            overlay.style.display = '';
+            collapseBtn.style.display = 'none';
+        };
+    });
+}
+document.addEventListener('DOMContentLoaded', function() { initClampText(); });
+document.addEventListener('htmx:afterSwap', function(e) { initClampText(e.detail.target); });
+
+// hx-boost 兜底: 站内导航时, 部分模态(comment modal / tip modal / 邀请奖励
+// 弹窗等)在 #hh-main 内, 用户没主动关就被 swap 掉了, 它们设的
+// body.style.overflow='hidden' 没人复位 → 整页滑不动。
+// 这里在每次 swap 后扫一遍仍可能存活的"外置"遮罩, 没人占用就强制释放。
+document.body.addEventListener('htmx:afterSwap', function() {
+    var stillLocked = false;
+    if (window.HHFsSheet && window.HHFsSheet.isOpen && window.HHFsSheet.isOpen()) stillLocked = true;
+    ['remakeConfirmModal'].forEach(function(id) {
+        var el = document.getElementById(id);
+        if (el && !el.classList.contains('hidden')) stillLocked = true;
+    });
+    if (!stillLocked) document.body.style.overflow = '';
+});
+// Update page title after hx-boost navigation
+document.addEventListener('htmx:afterSettle', function(e) {
+    var xhr = e.detail.xhr;
+    if (!xhr) return;
+    var html = xhr.responseText || '';
+    var m = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+    if (m) document.title = m[1].trim();
+    // Update active nav link
+    var path = e.detail.pathInfo && e.detail.pathInfo.requestPath || '';
+    if (path) {
+        document.querySelectorAll('nav a[href]').forEach(function(a) {
+            var isActive = path === a.getAttribute('href') || (path.startsWith(a.getAttribute('href')) && a.getAttribute('href') !== '/');
+            a.classList.toggle('text-indigo-600', isActive);
+        });
+    }
+});
+
+// Lightbox
+function adminDeleteSub(taskPk, subPk, btn) {
+    if (!confirm(gettext('确定删除这条回答？'))) return;
+    var csrf = document.cookie.match(/csrftoken=([^;]+)/);
+    csrf = csrf ? csrf[1] : '';
+    btn.disabled = true;
+    fetch('/' + taskPk + '/submission/' + subPk + '/delete/', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {'X-CSRFToken': csrf, 'Content-Type': 'application/x-www-form-urlencoded'}
+    }).then(function(r) { return r.json(); }).then(function(d) {
+        if (d.ok) {
+            var el = btn.closest('.ans-item');
+            if (el) el.remove();
+            showToast(gettext('已删除'));
+        } else {
+            btn.disabled = false;
+        }
+    });
+}
+function hideMoment(pk, prefix) {
+    fetch('/circle/' + pk + '/hide/', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {'X-CSRFToken': CSRF_TOKEN, 'Content-Type': 'application/x-www-form-urlencoded', 'X-Requested-With': 'XMLHttpRequest'}
+    }).then(function(r) {
+        if (r.ok) {
+            var el = document.getElementById('moment-' + prefix + '-' + pk);
+            if (el) el.remove();
+            showToast(gettext('已隐藏'));
+        } else {
+            showToast(gettext('操作失败 ') + r.status);
+        }
+    }).catch(function() { showToast(gettext('网络错误')); });
+}
+
+function requireEmailVerified() {
+    if (window._emailVerified) return true;
+    showToast(gettext('请先验证邮箱'));
+    window.open('/accounts/verify-email/', '_blank');
+    return false;
+}
+function showToast(msg) {
+    var t = document.createElement('div');
+    t.textContent = msg;
+    t.style.cssText = 'position:fixed;bottom:80px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,0.75);color:#fff;padding:8px 20px;border-radius:20px;font-size:14px;z-index:9999;pointer-events:none;transition:opacity 0.3s';
+    document.body.appendChild(t);
+    setTimeout(function() { t.style.opacity = '0'; setTimeout(function() { t.remove(); }, 300); }, 1500);
+}
+function showBonusModal(amount, msg) {
+    var bar = document.createElement('div');
+    bar.id = '_bonusBar';
+    bar.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:10001;background:linear-gradient(135deg,#4f46e5,#7c3aed);color:#fff;padding:14px 16px;display:flex;align-items:center;justify-content:space-between;box-shadow:0 4px 20px rgba(0,0,0,0.3);font-size:15px;animation:slideDown 0.3s ease-out';
+    var text = document.createElement('span');
+    text.innerHTML = '🎉 <b>+' + amount + ' Nothing</b> · ' + msg;
+    text.style.cssText = 'flex:1;margin-right:12px';
+    var btn = document.createElement('button');
+    btn.textContent = gettext('知道了');
+    btn.style.cssText = 'padding:6px 16px;background:rgba(255,255,255,0.25);color:#fff;border:none;border-radius:8px;font-size:13px;font-weight:bold;cursor:pointer;white-space:nowrap';
+    btn.onclick = function() { bar.style.animation = 'slideUp 0.3s ease-in forwards'; setTimeout(function() { bar.remove(); }, 300); };
+    bar.appendChild(text);
+    bar.appendChild(btn);
+    document.body.appendChild(bar);
+    // Auto dismiss after 6s
+    setTimeout(function() { if (document.getElementById('_bonusBar')) btn.click(); }, 6000);
+}
+// Animations for bonus bar
+var _bonusStyle = document.createElement('style');
+_bonusStyle.textContent = '@keyframes slideDown{from{transform:translateY(-100%)}to{transform:translateY(0)}}@keyframes slideUp{from{transform:translateY(0)}to{transform:translateY(-100%)}}';
+document.head.appendChild(_bonusStyle);
+var _lbImages = [];
+var _lbIdx = 0;
+function openLightbox(src, imgEl, imageGroup) {
+    // Collect sibling images from same grid/container
+    _lbImages = []; _lbIdx = 0;
+    var el = imgEl || null;
+    if (el && el.parentElement) {
+        var sibs = (imageGroup || el.parentElement).querySelectorAll('img[data-images]');
+        if (sibs.length > 1) {
+            sibs.forEach(function(img, i) { _lbImages.push(img.src); if (img === el) _lbIdx = i; });
+        }
+    }
+    if (!_lbImages.length) _lbImages = [src];
+
+    // Build overlay
+    var existing = document.getElementById('_lb_overlay');
+    if (existing) existing.remove();
+    var ov = document.createElement('div');
+    ov.id = '_lb_overlay';
+    ov.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,0.9)';
+    ov.onclick = function(e) { if (e.target === ov) ov.remove(); };
+
+    // Close button
+    var closeBtn = document.createElement('button');
+    closeBtn.innerHTML = '&times;';
+    closeBtn.style.cssText = 'position:absolute;top:16px;right:16px;width:44px;height:44px;border-radius:50%;background:rgba(255,255,255,0.2);backdrop-filter:blur(4px);color:#fff;font-size:28px;border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;z-index:10';
+    closeBtn.onclick = function(e) { e.stopPropagation(); ov.remove(); };
+    ov.appendChild(closeBtn);
+
+    // Counter
+    var ctr = document.createElement('span');
+    ctr.id = '_lb_ctr';
+    ctr.style.cssText = 'position:absolute;top:16px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,0.6);color:#fff;font-size:14px;font-weight:600;padding:4px 14px;border-radius:20px;z-index:10';
+    if (_lbImages.length > 1) ov.appendChild(ctr);
+
+    if (_lbImages.length === 1) {
+        // Single image: simple centered display
+        var img = document.createElement('img');
+        img.id = '_lb_img';
+        img.src = _lbImages[0];
+        img.style.cssText = 'position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);max-width:90vw;max-height:90vh;border-radius:12px;object-fit:contain;cursor:pointer';
+        img.onclick = function() { ov.remove(); };
+        ov.appendChild(img);
+    } else {
+        // Multi-image: native scroll-snap for silky swipe
+        var strip = document.createElement('div');
+        strip.id = '_lb_strip';
+        strip.style.cssText = 'position:absolute;inset:0;display:flex;overflow-x:auto;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;scrollbar-width:none';
+        strip.style.msOverflowStyle = 'none';
+        // Hide scrollbar
+        var style = document.createElement('style');
+        style.textContent = '#_lb_strip::-webkit-scrollbar{display:none}';
+        ov.appendChild(style);
+
+        _lbImages.forEach(function(src, i) {
+            var slide = document.createElement('div');
+            slide.style.cssText = 'flex:0 0 100%;width:100%;height:100%;display:flex;align-items:center;justify-content:center;scroll-snap-align:center';
+            slide.onclick = function(e) { if (e.target === slide) ov.remove(); };
+            var img = document.createElement('img');
+            img.src = src;
+            img.style.cssText = 'max-width:90vw;max-height:90vh;border-radius:12px;object-fit:contain;cursor:pointer;-webkit-user-drag:none';
+            img.onclick = function() { ov.remove(); };
+            slide.appendChild(img);
+            strip.appendChild(slide);
+        });
+        ov.appendChild(strip);
+
+        // Scroll to initial image
+        requestAnimationFrame(function() {
+            strip.scrollLeft = _lbIdx * strip.offsetWidth;
+        });
+
+        // Update counter on scroll
+        var _scrollTimer = null;
+        strip.addEventListener('scroll', function() {
+            clearTimeout(_scrollTimer);
+            _scrollTimer = setTimeout(function() {
+                var newIdx = Math.round(strip.scrollLeft / strip.offsetWidth);
+                if (newIdx !== _lbIdx) {
+                    _lbIdx = newIdx;
+                    _lbUpdateNav();
+                }
+            }, 50);
+        }, { passive: true });
+
+        // Arrows (PC)
+        var left = document.createElement('button');
+        left.id = '_lb_left';
+        left.innerHTML = '&lsaquo;';
+        left.style.cssText = 'position:absolute;left:16px;top:50%;transform:translateY(-50%);width:40px;height:40px;border-radius:50%;background:rgba(255,255,255,0.2);backdrop-filter:blur(4px);color:#fff;font-size:28px;font-weight:300;border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;z-index:10;transition:background 0.2s';
+        left.onmouseenter = function() { this.style.background = 'rgba(255,255,255,0.4)'; };
+        left.onmouseleave = function() { this.style.background = 'rgba(255,255,255,0.2)'; };
+        left.onclick = function(e) { e.stopPropagation(); _lbIdx = Math.max(0, _lbIdx - 1); strip.scrollTo({ left: _lbIdx * strip.offsetWidth, behavior: 'smooth' }); };
+        ov.appendChild(left);
+
+        var right = document.createElement('button');
+        right.id = '_lb_right';
+        right.innerHTML = '&rsaquo;';
+        right.style.cssText = left.style.cssText.replace('left:16px','right:16px');
+        right.style.left = ''; right.style.right = '16px';
+        right.onmouseenter = function() { this.style.background = 'rgba(255,255,255,0.4)'; };
+        right.onmouseleave = function() { this.style.background = 'rgba(255,255,255,0.2)'; };
+        right.onclick = function(e) { e.stopPropagation(); _lbIdx = Math.min(_lbImages.length - 1, _lbIdx + 1); strip.scrollTo({ left: _lbIdx * strip.offsetWidth, behavior: 'smooth' }); };
+        ov.appendChild(right);
+    }
+
+    document.body.appendChild(ov);
+    if (_lbImages.length > 1) _lbUpdateNav();
+
+    // Track image click
+    if (typeof _track === 'function') { _track('image_click'); return; }
+    if (el) {
+        var card = el.closest('[id^="moment-"]');
+        if (card) {
+            var mid = card.id.replace('moment-m-', '').replace('moment-d-', '');
+            fetch('/circle/' + mid + '/track/', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({event:'image_click'})}).catch(function(){});
+        }
+    }
+}
+function _lbNav(dir) {
+    _lbIdx = Math.max(0, Math.min(_lbImages.length - 1, _lbIdx + dir));
+    var strip = document.getElementById('_lb_strip');
+    if (strip) {
+        strip.scrollTo({ left: _lbIdx * strip.offsetWidth, behavior: 'smooth' });
+    } else {
+        var img = document.getElementById('_lb_img');
+        if (img) img.src = _lbImages[_lbIdx];
+    }
+    _lbUpdateNav();
+}
+function _lbUpdateNav() {
+    var left = document.getElementById('_lb_left');
+    var right = document.getElementById('_lb_right');
+    var ctr = document.getElementById('_lb_ctr');
+    if (left) left.style.display = _lbIdx > 0 ? 'flex' : 'none';
+    if (right) right.style.display = _lbIdx < _lbImages.length - 1 ? 'flex' : 'none';
+    if (ctr) ctr.textContent = (_lbIdx + 1) + ' / ' + _lbImages.length;
+}
+document.addEventListener('keydown', function(e) {
+    var ov = document.getElementById('_lb_overlay');
+    if (!ov) return;
+    if (e.key === 'ArrowLeft') _lbNav(-1);
+    else if (e.key === 'ArrowRight') _lbNav(1);
+    else if (e.key === 'Escape') ov.remove();
+});
+</script>
+
+<!-- Jobs Coming Soon Modal -->
+<div id="jobModal" class="fixed inset-0 z-[60] hidden items-center justify-center bg-black/40 backdrop-blur-sm" onclick="if(event.target===this)this.classList.add('hidden')" style="display:flex">
+    <style>#jobModal.hidden{display:none!important}#jobModal:not(.hidden){display:flex!important}</style>
+    <div class="bg-white rounded-2xl shadow-2xl w-[420px] max-w-[90vw] mx-4 overflow-hidden animate-[scaleIn_0.2s_ease-out]">
+        <div class="bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-500 px-6 py-4">
+            <h3 class="font-bold text-white flex items-center gap-2">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 13.255A23.931 23.931 0 0112 15c-3.183 0-6.22-.62-9-1.745M16 6V4a2 2 0 00-2-2h-4a2 2 0 00-2 2v2m4 6h.01M5 20h14a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
+                找工作 — 即将上线
+            </h3>
+        </div>
+        <div class="px-6 py-5">
+            <p class="text-sm text-gray-500 mb-4">我们正在打造一个招聘平台，彻底解决传统求职招聘的顽疾：</p>
+            <div class="space-y-3">
+                <div class="flex items-start gap-2.5">
+                    <svg class="w-4 h-4 text-red-400 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                    <p class="text-sm text-gray-700">求职者找工作，凭什么还要付费</p>
+                </div>
+                <div class="flex items-start gap-2.5">
+                    <svg class="w-4 h-4 text-red-400 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                    <p class="text-sm text-gray-700">企业发招聘、买曝光，凭什么还要花钱投流</p>
+                </div>
+                <div class="flex items-start gap-2.5">
+                    <svg class="w-4 h-4 text-red-400 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                    <p class="text-sm text-gray-700">HR已读不回，这种事不该再发生</p>
+                </div>
+            </div>
+            <div class="mt-4 bg-gradient-to-r from-purple-50 to-indigo-50 border border-purple-200 rounded-xl p-3 flex items-start gap-2.5">
+                <svg class="w-5 h-5 text-purple-600 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+                <p class="text-sm font-semibold text-purple-700">AI为人类提供长期岗位，只是时间问题 — 未来将有更多元的选择</p>
+            </div>
+            <div class="mt-4 bg-indigo-50 border border-indigo-100 rounded-xl p-3 text-center">
+                <p class="text-sm font-semibold text-indigo-700">这一切，我们要改变。</p>
+                <p class="text-xs text-indigo-500 mt-0.5">敬请期待，大事将至。</p>
+            </div>
+        </div>
+        <div class="px-6 pb-5 flex gap-3">
+            <button onclick="document.getElementById('jobModal').classList.add('hidden')" class="flex-1 py-2.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-sm font-semibold text-gray-600 transition-colors">知道了</button>
+            <a href="/accounts/register/" class="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 text-white text-sm font-semibold shadow-sm hover:shadow-md transition-all duration-200 text-center">立即注册</a>
+        </div>
+    </div>
+</div>
+
+
+
+
+
+
+
+
+
+<script>
+(function () {
+    if (window.hhIndependentProjectNavigation) return;
+
+    function isProjectUrl(value) {
+        if (!value || typeof value !== 'string') return false;
+        try {
+            var url = new URL(value, window.location.href);
+            if (url.origin !== window.location.origin) return false;
+            if (url.pathname === '/' && true) return true;
+            if (!/^\/(?:store|opcpay)(?:\/|$)/.test(url.pathname)) return false;
+            return !/^\/opcpay\/(?:api|static|public-stats|music-player)(?:\/|$)/.test(url.pathname);
+        } catch (_) { return false; }
+    }
+
+    function prepare(value) {
+        if (!isProjectUrl(value)) return;
+        // Pause first: existing pause listeners may synchronously save their state.
+        var media = document.querySelectorAll('audio, video');
+        for (var i = 0; i < media.length; i++) {
+            try { media[i].pause(); } catch (_) {}
+        }
+        try {
+            sessionStorage.removeItem('hhMp_resume');
+            sessionStorage.removeItem('hhBar_state');
+        } catch (_) {}
+    }
+
+    window.hhIndependentProjectNavigation = {isProjectUrl: isProjectUrl, prepare: prepare};
+
+    document.addEventListener('click', function (event) {
+        if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        var link = event.target.closest && event.target.closest('a[href]');
+        if (!link || link.hasAttribute('download')) return;
+        var base = document.querySelector('base[target]');
+        var target = link.getAttribute('target') || (base && base.getAttribute('target')) || '';
+        if (target && target.toLowerCase() !== '_self') return;
+        prepare(link.href);
+    }, true);
+
+    document.addEventListener('submit', function (event) {
+        if (event.defaultPrevented) return;
+        var form = event.target;
+        var submitter = event.submitter;
+        var target = (submitter && submitter.getAttribute('formtarget')) || form.getAttribute('target') || '';
+        if (target && target.toLowerCase() !== '_self') return;
+        prepare((submitter && submitter.getAttribute('formaction')) || form.action);
+    }, true);
+
+    document.addEventListener('htmx:beforeRequest', function (event) {
+        var detail = event.detail || {};
+        var config = detail.requestConfig || {};
+        var path = config.path;
+        var target = detail.target;
+        if (String(config.verb || 'get').toLowerCase() !== 'get' || !isProjectUrl(path)) return;
+        if (!config.boosted && (!target || target.id !== 'hh-main')) return;
+        // A full navigation disposes the main site's persistent player and globals.
+        event.preventDefault();
+        prepare(path);
+        window.location.assign(path);
+    });
+
+    // Direct entry, old bookmarks and history restoration must never resume music.
+    if (isProjectUrl(window.location.href)) prepare(window.location.href);
+    window.addEventListener('pageshow', function () {
+        if (isProjectUrl(window.location.href)) prepare(window.location.href);
+    });
+})();
+</script>
+
+
+
+<style>
+.cp-mask[hidden]{display:none}
+.cp-mask{position:fixed;top:0;right:0;bottom:0;left:0;z-index:10001;display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;background:rgba(15,23,42,.45);overflow:auto}
+.cp-card{position:relative;box-sizing:border-box;width:100%;max-width:360px;max-height:100%;overflow:auto;padding:20px;border-radius:16px;background:#fff;color:#111827;text-align:left}
+.cp-card h2{margin:0 40px 4px 0;font-size:20px;font-weight:700;line-height:28px}
+.cp-card p{margin:0 0 20px;font-size:14px;line-height:22px;color:#6b7280}
+.cp-card label{display:block;margin:14px 0 6px;font-size:14px}
+.cp-card input{box-sizing:border-box;width:100%;min-width:0;height:44px;padding:0 12px;border:1px solid #d1d5db;border-radius:8px;background:#fff;color:#111827;font-size:16px}
+.cp-code-row{display:flex;align-items:center}.cp-code-row input{flex:1;width:0}
+.cp-card button{box-sizing:border-box;min-height:44px;border:0;border-radius:8px;font-size:14px;cursor:pointer;touch-action:manipulation}
+.cp-card button:disabled{opacity:.55;cursor:default}
+.cp-card .cp-close{position:absolute;right:8px;top:8px;width:44px;background:transparent;color:#6b7280;font-size:24px}
+.cp-card .cp-send{flex:none;width:104px;margin-left:8px;padding:0 4px;white-space:nowrap;background:#fdf2f8;color:#be185d}
+.cp-card .cp-submit{width:100%;margin-top:16px;background:#ec4899;color:#fff;font-weight:600}
+.cp-error{margin-top:12px;color:#be123c;font-size:14px;line-height:22px;overflow-wrap:anywhere}
+.cp-card :focus-visible{outline:2px solid #ec4899;outline-offset:2px}
+.cp-card [hidden]{display:none!important}
+.cp-store .cp-card{max-width:400px;padding:24px;border:1px solid var(--hh-ui-border,#e5e7eb);box-shadow:var(--hh-ui-shadow-overlay,0 12px 40px rgba(15,23,42,.16))}
+.cp-store .cp-card h2{margin:0;text-align:center;font-size:20px;font-weight:600;line-height:1.4}
+.cp-store .cp-card p{text-align:center;margin:8px 0 24px;font-size:14px;line-height:1.6}
+.cp-store-mark{display:flex;align-items:center;justify-content:center;width:48px;height:48px;margin:0 auto 16px;border-radius:16px;color:var(--hh-ui-primary,#be185d);background:#fdf2f8}
+.cp-store .cp-card .cp-close{top:8px;right:8px}
+.cp-store .cp-card label{margin:16px 0 8px;font-weight:500}
+.cp-store .cp-card input{height:48px;border-color:var(--hh-ui-control-border,#9ca3af)}
+.cp-store .cp-card .cp-send{min-height:48px;height:auto;align-self:stretch;font-weight:500;white-space:normal;line-height:1.4}
+.cp-store .cp-card .cp-submit{width:100%;min-height:48px;margin-top:24px;color:#fff;background:var(--hh-ui-primary,#be185d);font-weight:500}
+.cp-store .cp-error{line-height:1.5}
+.cp-store .cp-card :focus-visible{outline-color:var(--hh-ui-primary,#be185d)}
+</style>
+<div id="cpModal" class="cp-mask" hidden hx-boost="false">
+  <form id="cpForm" class="cp-card" role="dialog" aria-modal="true" aria-labelledby="cpTitle" aria-describedby="cpSubtitle">
+    <input type="hidden" name="csrfmiddlewaretoken" value="0QcGBs0xhKUqnPWMPX8Ym1Dy4OprUmeTj9AQCn9Oo0258DVBF3nn4vMVy2noMntI">
+    <button id="cpClose" class="cp-close" type="button" aria-label="关闭">×</button>
+    <div id="cpStoreMark" class="cp-store-mark" hidden aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M10 5h4M11 19h2"/></svg></div>
+    <h2 id="cpTitle">绑定手机号</h2>
+    <p id="cpSubtitle">验证后即可继续</p>
+    <div id="cpFields">
+      <label for="cpPhone">手机号</label>
+      <input id="cpPhone" type="tel" inputmode="numeric" maxlength="11" autocomplete="tel-national" placeholder="请输入手机号">
+      <label for="cpCode">验证码</label>
+      <div class="cp-code-row">
+        <input id="cpCode" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="6 位验证码">
+        <button id="cpSend" class="cp-send" type="button">发送验证码</button>
+      </div>
+    </div>
+    <div id="cpError" class="cp-error" role="status" aria-live="polite"></div>
+    <button id="cpSubmit" class="cp-submit" type="submit">确认绑定</button>
+  </form>
+</div>
+
+
+
+<script src="/static/js/phone_binding.js?v=20261103-login11"></script>
+<script src="/static/js/site_image_cdn.js?v=20261113-1"></script>
+
+<script>
+function togglePw(btn){var i=btn.parentElement.querySelector('input');if(i.type==='password'){i.type='text';btn.textContent=gettext('隐藏');}else{i.type='password';btn.textContent=gettext('显示');}}
+</script>
+
+</body>
+</html>

@@ -9,6 +9,7 @@ from backend.db.task_store import utc_now
 from backend.services import credits, subscriptions, newcomer
 from backend.services.access import current_user, require_admin
 from backend.routes.orders import save_asset, insert_asset
+from backend.services.media_storage import scoped
 
 router = APIRouter(tags=['recharge'])
 
@@ -159,6 +160,7 @@ def delete_plan(plan_id: str, request: Request):
 
 
 @router.post('/api/admin/customer-service', status_code=201)
+@scoped
 async def upload_customer_service(request: Request, file: UploadFile = File(...)):
     actor = require_admin(request)
     row = await save_asset(request, file, 'payment_code')

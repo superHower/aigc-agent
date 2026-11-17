@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from backend.services.media_storage import scoped, local_file
 from uuid import uuid4
 
 from PIL import Image, ImageColor
@@ -10,6 +11,7 @@ class CompositeError(ValueError):
     pass
 
 
+@scoped
 def compose_images(
     image_paths: list[Path],
     output_path: Path,
@@ -36,6 +38,7 @@ def compose_images(
     resized: list[Image.Image] = []
     try:
         for path in image_paths:
+            path = local_file(path)
             if not path.exists() or not path.is_file():
                 raise CompositeError(f"image does not exist: {path.name}")
             with Image.open(path) as source:

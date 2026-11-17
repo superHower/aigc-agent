@@ -64,7 +64,8 @@ def validate(store, media_dir=None):
             paths += [r['output_path'] for r in db.execute("SELECT output_path FROM jobs WHERE output_path != ''")]
             paths += [r['mask_path'] for r in db.execute("SELECT mask_path FROM jobs WHERE mask_path IS NOT NULL AND mask_path != ''")]
             for path in set(paths):
-                if not Path(path).is_file():
+                remote = db.execute('SELECT 1 FROM media_objects WHERE path=?', (path,)).fetchone()
+                if not Path(path).is_file() and not remote:
                     report['missing_files'].append(path)
     report['ok'] = not (any(report['unowned'].values()) or report['missing_files'] or report['foreign_key_errors'])
     from backend.services.credits import audit_balances

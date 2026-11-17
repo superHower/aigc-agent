@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from openai import AsyncOpenAI
+from backend.services.media_storage import scoped, local_file
 
 
 def _utc_now() -> str:
@@ -22,6 +23,7 @@ class ImageEditor:
         self.snapshots_dir = snapshots_dir
         self.output_dir = output_dir
 
+    @scoped
     async def edit(
         self,
         *,
@@ -37,6 +39,10 @@ class ImageEditor:
         request_timeout: float,
         on_dispatch=None,
     ) -> tuple[Path, dict[str, Any]]:
+        input_path = local_file(input_path) if input_path else None
+        mask_path = local_file(mask_path) if mask_path else None
+        reference_path = local_file(reference_path) if reference_path else None
+        reference_paths = [local_file(path) for path in reference_paths] if reference_paths else None
         input_bytes = input_path.read_bytes() if input_path else b''
         mask_bytes = mask_path.read_bytes() if mask_path else b''
         model = self.model_registry.resolved_model("edit")

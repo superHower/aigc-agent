@@ -11,3 +11,4 @@ psycopg[binary]>=3.2,<4
 pydantic>=2.8,<3
 alipay-sdk-python>=3.7,<4
 rembg>=2.0,<3
+oss2>=2.19,<3

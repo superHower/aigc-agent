@@ -10,9 +10,12 @@ from pathlib import Path
 from urllib.parse import quote, urlsplit
 
 import httpx
+from backend.services.media_storage import scoped, local_file
 
 
+@scoped
 def image_data(path: Path) -> str:
+    path = local_file(path)
     mime = mimetypes.guess_type(path.name)[0]
     if mime not in ('image/png', 'image/jpeg', 'image/webp') or path.stat().st_size > 10 * 1024 * 1024:
         raise ValueError('视频参考图需为 PNG、JPG 或 WebP，且每张不超过 10MB')

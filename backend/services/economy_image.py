@@ -16,6 +16,7 @@ from PIL import Image
 
 from backend.services.image_editor import ImageEditor
 from backend.services import credits
+from backend.services.media_storage import scoped, local_file
 
 
 class ProviderFailure(RuntimeError):
@@ -33,9 +34,11 @@ class EconomyImageEditor(ImageEditor):
         with self.store.transaction() as db:
             db.execute('UPDATE image_provider_requests SET ' + ','.join(f'{key}=?' for key in fields) + ' WHERE job_id=?', (*fields.values(), job_id))
 
+    @scoped
     async def edit(self, *, job_id, input_path, mask_path, reference_paths=None, reference_path=None,
                    prompt, size, quality, output_format, request_timeout, on_dispatch=None):
         def encoded(path):
+            path = local_file(path)
             with Image.open(path) as image:
                 mime = Image.MIME[image.format]
             return {'image_url': 'data:' + mime + ';base64,' + base64.b64encode(Path(path).read_bytes()).decode('ascii')}

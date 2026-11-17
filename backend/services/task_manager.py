@@ -14,6 +14,7 @@ from backend.services.multi_image import fit_output
 from backend.services.channels import ChannelPool, ChannelUnavailable
 from backend.services import credits
 from backend.services import attempts
+from backend.services.media_storage import scoped, local_file, persist, available
 from backend.services.admission import Admission
 from backend.db.task_store import utc_now
 
@@ -44,6 +45,7 @@ class TaskManager:
         from backend.services.video import VideoRunner
         self.video_runner = VideoRunner(self)
 
+    @scoped
     async def create_single_job(
         self,
         *,
@@ -62,7 +64,7 @@ class TaskManager:
         task_id = f"task_{uuid4().hex}"
         job_id = f"{task_id}_{source_id}_edit_none"
         mask_path = mask_path or self.data_dir / "masks" / f"{job_id}.png"
-        if not mask_path.exists():
+        if not available(mask_path):
             create_mask(width, height, bbox, mask_path)
         self.store.create_task(
             task_id,
@@ -81,6 +83,7 @@ class TaskManager:
                 "input_path": str(source_path),
             },
         )
+        await asyncio.to_thread(persist, mask_path)
         worker = asyncio.create_task(
                 self._run_single_job(
                 task_id, job_id, source_path, mask_path, prompt, size, quality, output_format, reference_path
@@ -90,6 +93,7 @@ class TaskManager:
         worker.add_done_callback(lambda _: self.running_tasks.pop(task_id, None))
         return task_id
 
+    @scoped
     async def _run_single_job(
         self,
         task_id: str,
@@ -140,6 +144,7 @@ class TaskManager:
                     self.store.update_job(job_id, status="cancelled", error="cancelled_after_response")
                     self.store.set_task_status(task_id, "cancelled")
                     return
+                await asyncio.to_thread(persist, output_path)
                 self.store.update_job(job_id, status="done", output_path=str(output_path), error=None)
                 self.store.finalize_task(task_id)
                 return
@@ -193,7 +198,11 @@ class TaskManager:
         self.running_tasks[task_id] = worker
         worker.add_done_callback(lambda _: self.running_tasks.pop(task_id, None))
 
+    @scoped
     async def create_batch(self, task_id: str, source_jobs: dict[str, list[dict[str, str]]], rule: dict) -> None:
+        for path in {job.get('mask_path') for jobs in source_jobs.values() for job in jobs if job.get('mask_path')}:
+            if Path(path).is_file():
+                await asyncio.to_thread(persist, path)
         worker = asyncio.create_task(self._run_batch(task_id, source_jobs, rule))
         self.running_tasks[task_id] = worker
         worker.add_done_callback(lambda _: self.running_tasks.pop(task_id, None))
@@ -214,7 +223,7 @@ class TaskManager:
                 logger.warning('Ignoring unreadable completion receipt %s', receipt.name)
                 continue
             job = self.store.get_job(data['job_id'])
-            if job and job['status'] != 'done' and not job['cancel_requested'] and data.get('execution_token') == credits.execution_token(self.store, job['id']) and Path(data['output_path']).is_file():
+            if job and job['status'] != 'done' and not job['cancel_requested'] and data.get('execution_token') == credits.execution_token(self.store, job['id']) and available(data['output_path']):
                 self.store.update_job(job['id'], status='done', output_path=data['output_path'], error=None)
         with self.store.transaction() as db:
             credits.begin(db)
@@ -353,17 +362,19 @@ class TaskManager:
                 current_input = Path(completed["output_path"])
 
     def _scaled_mask(self, mask_path: Path, input_path: Path, job_id: str) -> Path:
-        with Image.open(mask_path) as mask, Image.open(input_path) as image:
+        with Image.open(local_file(mask_path)) as mask, Image.open(local_file(input_path)) as image:
             if mask.size == image.size:
                 return mask_path
             scaled = self.data_dir / "masks" / f"{job_id}_{image.width}x{image.height}.png"
             scaled.parent.mkdir(parents=True, exist_ok=True)
             mask.resize(image.size, Image.Resampling.NEAREST).save(scaled, "PNG", optimize=True)
+            persist(scaled)
             return scaled
 
     async def _run_job_with_retries(self, task_id: str, job_data: dict[str, str], rule: dict) -> None:
         await self._execute_job(task_id, job_data, rule)
 
+    @scoped
     async def _execute_job(self, task_id: str, job_data: dict[str, str], rule: dict) -> None:
         runtime = self.assignments.get(task_id, {}).get(job_data["id"])
         stored = self.store.get_job(job_data["id"])
@@ -433,6 +444,7 @@ class TaskManager:
                         with self.store.transaction() as db:
                             db.execute("UPDATE generation_attempts SET ended_at=?,status='done',response_after_cancel=1 WHERE id=?", (utc_now(), attempt_id))
                     return
+                await asyncio.to_thread(persist, output_path)
                 receipt_dir = self.data_dir / 'receipts'
                 receipt_dir.mkdir(parents=True, exist_ok=True)
                 receipt = receipt_dir / f"{job_data['id']}.json"

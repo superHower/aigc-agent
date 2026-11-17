@@ -17,7 +17,7 @@ def candidates(root, pattern, complete):
                    and complete(p)), key=lambda p: p.name, reverse=True)
 
 
-def cleanup(backup_root=BACKUPS, archive_root=ARCHIVES, keep=3, apply=False):
+def cleanup(backup_root=BACKUPS, archive_root=ARCHIVES, keep=1, apply=False):
     if keep < 1:
         raise ValueError('Keep at least one backup')
     groups = [
@@ -50,6 +50,6 @@ def cleanup(backup_root=BACKUPS, archive_root=ARCHIVES, keep=3, apply=False):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--apply', action='store_true')
-    parser.add_argument('--keep', type=int, default=3)
+    parser.add_argument('--keep', type=int, default=1)
     args = parser.parse_args()
     cleanup(keep=args.keep, apply=args.apply)

@@ -8,6 +8,7 @@ from PIL import Image
 
 from backend.db.task_store import utc_now
 from backend.services import credits
+from backend.services.media_storage import scoped, local_file, available
 from backend.services.mask_generator import create_mask
 
 
@@ -72,6 +73,7 @@ def prepare_row(store, task_id, row, key, data_dir):
     return True
 
 
+@scoped
 def prepare(store, task_id, job_id, prompt, key, data_dir):
     digest = credits.fingerprint({'task_id': task_id, 'job_id': job_id, 'prompt': prompt})
     with store.transaction() as db:
@@ -89,17 +91,17 @@ def prepare(store, task_id, job_id, prompt, key, data_dir):
             raise HTTPException(409, '此历史任务暂不支持编辑提示词后重试')
         source = db.execute('SELECT path FROM files WHERE id=?', (original['source_id'],)).fetchone()
         text_to_image = rule.get('text_to_image', False)
-        if not text_to_image and (not source or not Path(source['path']).is_file()):
+        if not text_to_image and (not source or not available(source['path'])):
             raise HTTPException(409, '原待处理图不存在，无法重试')
         ident = 'rerun_' + uuid4().hex
         width, height = 1024, 1024
         if not text_to_image:
-            with Image.open(source['path']) as image:
+            with Image.open(local_file(source['path'])) as image:
                 width, height = image.size
         mask = data_dir / 'masks' / (ident + '.png')
         if text_to_image:
             mask = ''
-        elif original['mask_path'] and Path(original['mask_path']).is_file():
+        elif original['mask_path'] and available(original['mask_path']):
             mask = Path(original['mask_path'])
         else:
             create_mask(width, height, (0, 0, width, height), mask)

@@ -446,6 +446,23 @@ def migrate(store):
             stamp(db, 26)
 
 
+        if 27 not in applied:
+            db.execute('''CREATE TABLE media_objects (
+                path TEXT PRIMARY KEY, bucket TEXT NOT NULL, object_key TEXT NOT NULL,
+                size BIGINT NOT NULL, sha256 TEXT NOT NULL, created_at TEXT NOT NULL
+            )''')
+            db.execute('''CREATE TABLE media_migrations (
+                id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, status TEXT NOT NULL,
+                created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+            )''')
+            db.execute('''CREATE TABLE media_migration_items (
+                migration_id TEXT NOT NULL, path TEXT NOT NULL, size BIGINT NOT NULL,
+                status TEXT NOT NULL, error TEXT NOT NULL DEFAULT '',
+                PRIMARY KEY (migration_id,path)
+            )''')
+            stamp(db, 27)
+
+
 def stamp(db, version):
     from backend.db.task_store import utc_now
     db.execute('INSERT INTO schema_migrations VALUES (?, ?)', (version, utc_now()))

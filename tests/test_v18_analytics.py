@@ -38,7 +38,7 @@ def test_fractional_consumption_retries_modes_and_task_cohorts(identity_app):
     task(store, 'video', 'creator', rule={'generation_kind': 'video'})
     task(store, 'old-version', 'creator', rule={'outputs': {'old-version-job': {'superseded': True}}})
     with store.transaction() as db:
-        db.execute("UPDATE membership_plans SET cost=1 WHERE id='ordinary'")
+        db.execute("UPDATE membership_plans SET cost=1,economy_cost=0.5 WHERE id='ordinary'")
         credits.reserve(db, 'creator', [job]); credits.finish(db, job, True)
         # A paid retry reserves again but failure releases; no extra consumption.
         credits.reserve(db, 'creator', [job]); credits.finish(db, job, False)

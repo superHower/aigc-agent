@@ -26,6 +26,7 @@ export function Operations() {
     { key: 'business', label: '经营总览', children: <BusinessOverview /> },
     { key: 'maintenance', label: '系统维护', children: <Space direction="vertical" className="page-stack" size="large">
     {error && <Alert type="error" message={error} />}
+    <OssMigration />
     <Card title="发布配置状态"><Typography.Paragraph>数据库：{readiness?.database}；认证：{readiness?.verification_mode}；Secure Cookie：{readiness?.secure_cookie ? '开启' : '关闭'}；套餐数：{readiness?.active_packages}；客服微信：{readiness?.customer_service_configured ? '已配置' : '未配置'}；执行器：单进程。</Typography.Paragraph><Alert type="info" message={String(readiness?.external_acceptance ?? '加载中')} /></Card>
     <Card title="存储图片清理"><Typography.Paragraph type="secondary">按文件最后修改时间清理指定日期以前的上传图、生成图、遮罩和快照。正在执行的任务文件会自动保护；数据库任务记录不会删除。</Typography.Paragraph><Space wrap><DatePicker value={cleanupDate} onChange={d => d && setCleanupDate(d)} /><Button onClick={() => void previewCleanup()}>预览清理范围</Button><Button danger disabled={!cleanupInfo?.count} loading={cleanupBusy} onClick={() => void executeCleanup()}>确认删除</Button></Space>{cleanupInfo && <Alert style={{ marginTop: 16 }} type={cleanupInfo.count ? 'warning' : 'info'} message={`符合条件 ${cleanupInfo.count} 个文件，共 ${formatBytes(cleanupInfo.bytes)}；保护中 ${cleanupInfo.protected} 个文件`} description={cleanupInfo.sample.length ? `示例：${cleanupInfo.sample.join('、')}` : '没有符合条件的图片。'} />}</Card>
   </Space> },
@@ -47,3 +48,48 @@ export function OperationRecords({ attempts = false }: { attempts?: boolean }) {
   return <div className="app-shell"><AppHeader /><main className="workspace-content"><Card title={attempts ? '调用明细' : '操作审计'}>{error && <Alert type="error" message={error} />}<Input.Search placeholder={attempts ? '按 job ID 筛选' : '按对象 ID 筛选'} value={target} onChange={e => setTarget(e.target.value)} onSearch={() => { setFilter(target); setPage(1) }} style={{ maxWidth: 420, marginBottom: 16 }} /><Table rowKey="id" dataSource={items} scroll={{ x: attempts ? 2400 : 1600 }} pagination={{ current: page, pageSize: 30, total, onChange: setPage }} columns={fields.map(([key, title]) => ({ title, dataIndex: key, render: (v: unknown) => v === null ? '未知' : String(v) }))} /></Card></main></div>
 }
 
+
+
+type OssMigrationState = { enabled: boolean; bucket?: string; migration: { id: string; status: string; counts: Record<string, number>; released_bytes: number; errors: { path: string; error: string }[] } | null }
+function OssMigration() {
+  const [state, setState] = useState<OssMigrationState>()
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [preview, setPreview] = useState<{ count: number; bytes: number; missing: number; rejected: number; unreferenced: number; sample: string[] }>()
+  const refresh = async () => {
+    try { setState((await api.get('/admin/storage/oss')).data); setError('') }
+    catch (e) { setError(promptError(e)) }
+  }
+  useEffect(() => { void refresh(); const timer = window.setInterval(() => void refresh(), 3000); return () => window.clearInterval(timer) }, [])
+  const inspect = async () => {
+    setBusy(true)
+    try { setPreview((await api.get('/admin/storage/oss/preview')).data) }
+    catch (e) { message.error(promptError(e)) }
+    finally { setBusy(false) }
+  }
+  const migrate = (retry = false) => Modal.confirm({
+    title: retry ? '重试未完成的图片迁移？' : '迁移图片并删除本地原件？',
+    content: '图片上传并校验成功后才删除本地原件。视频不参与迁移。请确认备份已完成；关闭页面不会中断迁移。',
+    okText: '确认迁移', cancelText: '取消',
+    onOk: async () => {
+      try { await api.post('/admin/storage/oss/migrate', { confirm: true, retry }); setPreview(undefined); await refresh() }
+      catch (e) { message.error(promptError(e)); throw e }
+    },
+  })
+  const task = state?.migration
+  const running = task?.status === 'running'
+  const labels: Record<string, string> = { running: '迁移中', interrupted: '已中断，可重试', completed: '已完成', partial_failed: '部分未完成', pending: '待处理', failed: '失败或使用中', done: '已迁移并释放本地原件' }
+  return <Card title="对象存储 · 图片迁移">
+    {error && <Alert type="error" message={error} />}
+    <Typography.Paragraph>{state?.enabled ? `已启用 OSS：${state.bucket}。预览时将检查连接。` : 'OSS 尚未启用，请配置服务器环境变量并重启服务。'}</Typography.Paragraph>
+    <Typography.Paragraph type="secondary">图片长期保存在 OSS，处理时使用临时文件。视频继续保存在服务器。OSS 模式下旧版永久图片清理已停用。</Typography.Paragraph>
+    <Space wrap>
+      <Button disabled={!state?.enabled || running} loading={busy} onClick={() => void inspect()}>预览图片迁移</Button>
+      <Button type="primary" disabled={!preview?.count || running} onClick={() => migrate()}>迁移到 OSS 并删除本地原件</Button>
+      {task && task.status !== 'completed' && <Button disabled={running} onClick={() => migrate(true)}>重试未完成项</Button>}
+    </Space>
+    {preview && <Alert style={{ marginTop: 16 }} type="info" message={`待迁移 ${preview.count} 张，共 ${(preview.bytes / 1024 / 1024).toFixed(2)} MB；缺失 ${preview.missing}；拒绝路径 ${preview.rejected}；无直接数据库引用 ${preview.unreferenced}`} description={preview.sample.join('、')} />}
+    {task && <><Typography.Paragraph style={{ marginTop: 16 }}>状态：{labels[task.status] || task.status}；{Object.entries(task.counts).map(([key, value]) => `${labels[key] || key} ${value}`).join('；')}；已释放 {(task.released_bytes / 1024 / 1024).toFixed(2)} MB</Typography.Paragraph>
+      {task.errors.length > 0 && <Alert type="warning" message="未完成项可重试，迁移失败不会删除本地原件" description={task.errors.map(item => `${item.path}：${item.error}`).join('；')} />}</>}
+  </Card>
+}

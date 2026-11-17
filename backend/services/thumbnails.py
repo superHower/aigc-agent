@@ -5,13 +5,20 @@ import tempfile
 from pathlib import Path
 
 from PIL import Image, ImageOps
+from backend.services.media_storage import scoped, local_file, available, persist
 
 
+@scoped
 def thumbnail_path(source: Path, cache: Path, edge: int = 480) -> Path:
+    identity = str(source.resolve())
+    source = local_file(source)
     stat = source.stat()
-    version = f'{source.resolve()}:{stat.st_mtime_ns}:{stat.st_size}:{edge}'
+    from backend.services.media_storage import service_for
+    storage = service_for(identity)
+    record = storage.record(identity) if storage else None
+    version = f'{identity}:{record["sha256"] if record else stat.st_mtime_ns}:{stat.st_size}:{edge}'
     target = cache / (hashlib.sha256(version.encode()).hexdigest() + '.webp')
-    if target.is_file():
+    if available(target):
         return target
     cache.mkdir(parents=True, exist_ok=True)
     descriptor, name = tempfile.mkstemp(dir=cache, suffix='.webp')
@@ -26,4 +33,5 @@ def thumbnail_path(source: Path, cache: Path, edge: int = 480) -> Path:
         os.replace(temporary, target)
     finally:
         temporary.unlink(missing_ok=True)
+    persist(target)
     return target

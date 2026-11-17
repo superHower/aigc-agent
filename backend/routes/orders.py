@@ -12,6 +12,7 @@ from backend.db.task_store import utc_now
 from backend.services import credits, orders
 from backend.services.access import current_user, require_admin
 from backend.services.file_storage import validate_image_bytes
+from backend.services.media_storage import persist, available, file_response, scoped
 
 router = APIRouter(tags=['manual payments'])
 
@@ -158,6 +159,7 @@ async def save_asset(request, upload, purpose):
     temporary = target.with_suffix('.tmp')
     temporary.write_bytes(buffer.getvalue())
     temporary.replace(target)
+    persist(target)
     return {'id': ident, 'owner_id': actor['id'], 'purpose': purpose, 'path': str(target), 'created_at': utc_now()}
 
 
@@ -166,6 +168,7 @@ def insert_asset(db, row):
 
 
 @router.post('/api/order-evidence-assets', status_code=201)
+@scoped
 async def upload_evidence(request: Request, file: UploadFile = File(...)):
     row = await save_asset(request, file, 'evidence')
     with request.app.state.store.transaction() as db:
@@ -186,9 +189,9 @@ def asset(asset_id: str, request: Request):
             allowed = db.execute('SELECT o.id FROM orders o JOIN payment_codes p ON p.id=o.payment_code_id WHERE o.user_id=? AND p.asset_id=? LIMIT 1', (actor['id'], asset_id)).fetchone()
         if not allowed:
             raise HTTPException(404, '资源不存在')
-        if not Path(row['path']).is_file():
+        if not available(row['path']):
             raise HTTPException(404, '资源文件不存在')
-    return FileResponse(row['path'], media_type='image/png', headers={'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff'})
+    return file_response(row['path'], media_type='image/png', headers={'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff'})
 
 
 @router.get('/api/admin/payment-codes')
@@ -199,6 +202,7 @@ def codes(request: Request):
 
 
 @router.post('/api/admin/payment-codes', status_code=201)
+@scoped
 async def upload_code(request: Request, file: UploadFile = File(...)):
     actor = require_admin(request)
     channel = request.query_params.get('channel', '').strip()
