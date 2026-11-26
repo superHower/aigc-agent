@@ -31,20 +31,36 @@ export function AppHeader() {
       if (!disposed) setChannelAlerts(response.data.items)
     }).catch(() => {})
     void refresh()
-    const timer = window.setInterval(() => void refresh(), 10000)
+    const timer = location.pathname === '/account/recharge' ? undefined : window.setInterval(() => {
+      if (document.visibilityState === 'visible') void refresh()
+    }, 10000)
     window.addEventListener('focus', refresh)
     return () => { disposed = true; window.clearInterval(timer); window.removeEventListener('focus', refresh) }
   }, [isAdmin, location.pathname])
   useEffect(() => {
     if (!user || isAdmin) return
     let disposed = false
-    const refresh = () => Promise.all([api.get('/account/credits'), api.get('/account/membership')]).then(([c, m]) => {
-      if (!disposed) { setAccount({ ...c.data, ...m.data }); setUnavailable(false) }
-    }).catch(() => { if (!disposed) setUnavailable(true) })
+    let pending = false
+    const refresh = async () => {
+      if (pending || document.visibilityState !== 'visible') return
+      pending = true
+      try {
+        const [c, m] = await Promise.all([api.get('/account/credits'), api.get('/account/membership')])
+        if (!disposed) { setAccount({ ...c.data, ...m.data }); setUnavailable(false) }
+      } catch { if (!disposed) setUnavailable(true) }
+      finally { pending = false }
+    }
     void refresh()
-    const timer = window.setInterval(() => void refresh(), 10000)
+    const timer = location.pathname === '/account/recharge' ? undefined : window.setInterval(() => void refresh(), 10000)
     window.addEventListener('focus', refresh)
-    return () => { disposed = true; window.clearInterval(timer); window.removeEventListener('focus', refresh) }
+    window.addEventListener('credits-updated', refresh)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      disposed = true; window.clearInterval(timer)
+      window.removeEventListener('focus', refresh)
+      window.removeEventListener('credits-updated', refresh)
+      document.removeEventListener('visibilitychange', refresh)
+    }
   }, [user?.id, isAdmin, location.pathname])
   const items = !user ? [
     { key: '/', label: '首页' }, { key: '/workspace', label: '工作台' }, { key: '/cases', label: '优秀案例' },

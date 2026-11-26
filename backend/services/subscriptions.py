@@ -25,7 +25,7 @@ def sync(db, user_id):
     return sub
 
 
-def assign(db, user_id, plan_id):
+def assign(db, user_id, plan_id, snapshot=None):
     from backend.services import credits
     plan = db.execute('SELECT * FROM membership_plans WHERE id=?', (plan_id,)).fetchone()
     if not plan:
@@ -35,6 +35,8 @@ def assign(db, user_id, plan_id):
     if plan['newcomer_only'] or claim:
         from backend.services.newcomer import activate
         plan = activate(db, user_id, plan_id)
+    elif snapshot is not None:
+        plan = snapshot
     if plan_id != 'ordinary' and plan['duration_days'] <= 0:
         raise HTTPException(422, '请设置套餐有效天数')
     # A change replaces the previous membership and invalidates its unused benefits.

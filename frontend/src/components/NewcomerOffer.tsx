@@ -26,7 +26,7 @@ export function NewcomerOffer({ offer, serviceUrl }: { offer?: NewcomerPromotion
   const countdown = [Math.floor(remaining / 3600), Math.floor(remaining % 3600 / 60), remaining % 60].map(n => String(n).padStart(2, '0')).join(':')
   async function purchase() {
     setBusy(true); setError('')
-    try { await api.post('/recharge/newcomer/reserve', null, { params: { plan_id: plan.id } }); setContact(true) }
+    try { window.dispatchEvent(new CustomEvent('purchase-membership', { detail: { planId: plan.id, newcomer: true } })); setOpen(false) }
     catch (e) { setError(promptError(e)) }
     finally { setBusy(false) }
   }
@@ -34,7 +34,7 @@ export function NewcomerOffer({ offer, serviceUrl }: { offer?: NewcomerPromotion
     <Typography.Title level={3}>{plan.name} · ￥{plan.price_cents / 100}</Typography.Title>
     <Typography.Paragraph>立即到账 {plan.credits.toLocaleString()} 积分，{plan.duration_days} 天内有效。gpt-image-2.6 {plan.cost} 积分/张，gpt-image-2 {plan.economy_cost} 积分/张。</Typography.Paragraph>
     <Statistic title="优惠倒计时，结束后恢复原价" value={countdown} />
-    <Typography.Paragraph type="secondary">限新用户首单，终身限购 1 次。付款经客服核实开通后，积分立即到账，有效期 {plan.duration_days} 天，未使用的赠送积分到期作废。</Typography.Paragraph>
+    <Typography.Paragraph type="secondary">限新用户首单，终身限购 1 次。扫码付款确认后自动开通，赠送积分有效期 {plan.duration_days} 天，到期作废。</Typography.Paragraph>
     {error && <Alert type="error" message={error} />}
     <Button type="primary" size="large" loading={busy} onClick={() => void purchase()}>立即抢购</Button>
     {contact && <div className="newcomer-contact">

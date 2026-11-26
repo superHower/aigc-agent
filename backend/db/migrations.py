@@ -463,6 +463,31 @@ def migrate(store):
             stamp(db, 27)
 
 
+        if 28 not in applied:
+            db.execute('''CREATE TABLE opcpay_purchases (
+                id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id),
+                action_id TEXT NOT NULL, sku_id TEXT NOT NULL, snapshot TEXT NOT NULL,
+                response TEXT, transaction_response TEXT, checked_at TEXT,
+                created_at TEXT NOT NULL, UNIQUE(user_id, action_id)
+            )''')
+            stamp(db, 28)
+
+
+        if 29 not in applied:
+            db.execute('''CREATE TABLE opcpay_deliveries (
+                purchase_id TEXT PRIMARY KEY REFERENCES opcpay_purchases(id),
+                trade_no TEXT NOT NULL UNIQUE, user_id TEXT NOT NULL REFERENCES users(id),
+                amount INTEGER NOT NULL, consume_key TEXT NOT NULL UNIQUE,
+                response TEXT, delivered_at TEXT, created_at TEXT NOT NULL
+            )''')
+            stamp(db, 29)
+
+
+        if 30 not in applied:
+            db.execute("ALTER TABLE opcpay_purchases ADD COLUMN project TEXT NOT NULL DEFAULT 'general'")
+            stamp(db, 30)
+
+
 def stamp(db, version):
     from backend.db.task_store import utc_now
     db.execute('INSERT INTO schema_migrations VALUES (?, ?)', (version, utc_now()))

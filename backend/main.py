@@ -33,6 +33,7 @@ from backend.routes.recharge import router as recharge_router
 from backend.routes.operations import router as operations_router
 from backend.routes.alipay import router as alipay_router
 from backend.routes.showcase import router as showcase_router
+from backend.routes.opcpay import router as opcpay_router
 from backend.services import credits
 from backend.services.access import current_user, require_file, require_task, visible_job
 from backend.services.channels import ChannelStore, ChannelPool
@@ -124,9 +125,14 @@ async def lifespan(app: FastAPI):
     app.state.manager = manager
     app.state.analyzer = Analyzer(store, settings.data_dir, OCRService())
     await manager.resume_active_tasks()
+    from backend.services.opcpay_recovery import run_recovery
+    payment_stopping = asyncio.Event()
+    payment_worker = asyncio.create_task(run_recovery(store, payment_stopping))
     try:
         yield
     finally:
+        payment_stopping.set()
+        await payment_worker
         for worker in list(manager.running_tasks.values()):
             worker.cancel()
         await asyncio.gather(*list(manager.running_tasks.values()), return_exceptions=True)
@@ -149,6 +155,7 @@ app.include_router(recharge_router)
 app.include_router(operations_router)
 app.include_router(alipay_router)
 app.include_router(showcase_router)
+app.include_router(opcpay_router)
 
 
 @app.exception_handler(StorageError)
